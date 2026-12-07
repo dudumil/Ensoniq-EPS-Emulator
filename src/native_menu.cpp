@@ -70,7 +70,7 @@ bool NativeMenu::init(SDL_Window *w, bool kb) {
         std::wstring wn(n, n + strlen(n));
         AppendMenuW(colour, MF_STRING, COLOUR_0 + i, wn.c_str());
     }
-    (void)screen;                               // (the EPS-16 Plus has only the VFD)
+    (void)screen;                               // (the EPS has only the VFD)
     AppendMenuW(view, MF_POPUP, (UINT_PTR)colour, L"&Colour");
     AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(view, MF_STRING, OPTIONS, L"&Options...\tCtrl+O");

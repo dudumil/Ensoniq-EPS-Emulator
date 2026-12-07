@@ -60,7 +60,7 @@ public:
 
 private:
     float K;
-    uint32_t accent_ = 0x6c3a72;
+    uint32_t accent_ = 0xc8502a;
     uint32_t scsi_seen = 0, scsi_seen_t = 0;   // last activity count and when it changed (LED hold)
     uint32_t scsi_wseen = 0, scsi_write_t = 0, scsi_start_t = 0;   // last write count, when it changed, burst start
     bool scsi_seen_init = false, scsi_hit = false;

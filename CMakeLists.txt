@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS: universal (Apple Silicon + Intel)")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "macOS minimum version")
-project(eps16emu C CXX)
+project(epsemu C CXX)
 if(APPLE)
   enable_language(OBJC)     # SDL .m files must be plain Objective-C (no -std=gnu++17)
   enable_language(OBJCXX)   # src/mac/menu_mac.mm (File / View menus)
@@ -32,7 +32,7 @@ target_include_directories(musashi PUBLIC musashi musashi/softfloat src)
 # --- machine core
 add_library(eps16core STATIC
   src/eps16.cpp src/dac_out.cpp src/duart.cpp src/wd1772.cpp src/hd63450.cpp
-  src/es5505.cpp src/es5510.cpp src/panel.cpp src/scsi.cpp src/raw_disk.cpp src/efe_disk.cpp src/flash_bank.cpp)
+  src/es5504.cpp src/es5510.cpp src/panel.cpp src/scsi.cpp src/raw_disk.cpp src/efe_disk.cpp src/flash_bank.cpp)
 target_include_directories(eps16core PUBLIC src musashi)
 target_link_libraries(eps16core PUBLIC musashi)
 
@@ -60,7 +60,7 @@ if(EPS16_GUI)
     # EPS-16-Plus.app: ROMs and the OS disk in Contents/Resources/roms, icon, microphone permission
     set_target_properties(eps16 PROPERTIES
       MACOSX_BUNDLE TRUE
-      OUTPUT_NAME "EPS-16-Plus"
+      OUTPUT_NAME "EPS"
       MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/src/mac/Info.plist.in
       MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0"
       MACOSX_BUNDLE_BUNDLE_VERSION "1.0")

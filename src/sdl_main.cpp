@@ -1,4 +1,4 @@
-// EPS-16 Plus emulator - SDL2 front end
+// Ensoniq EPS (classic) emulator - SDL2 front end
 //   rack front panel (display, LEDs, 38 buttons, sliders, drive), 61-note keyboard, audio output,
 //   MIDI in/out (RtMidi, optional), floppy image insert/eject (drag & drop).
 #include "eps16.h"
@@ -294,7 +294,7 @@ struct MidiPorts {
             if (!inn.empty()) {
                 std::unique_ptr<RtMidiIn> p(new RtMidiIn());
                 for (unsigned i = 0; i < p->getPortCount(); i++) if (p->getPortName(i) == inn) {
-                    p->openPort(i, "EPS-16 Plus in");
+                    p->openPort(i, "EPS in");
                     p->ignoreTypes(false, true, true);   // keep SysEx, drop timing clock and active sensing
                     p->setCallback([](double, std::vector<unsigned char> *msg, void *ud) {
                         auto *self = (MidiPorts *)ud;
@@ -310,7 +310,7 @@ struct MidiPorts {
             if (!outn.empty()) {
                 std::unique_ptr<RtMidiOut> p(new RtMidiOut());
                 for (unsigned i = 0; i < p->getPortCount(); i++) if (p->getPortName(i) == outn) {
-                    p->openPort(i, "EPS-16 Plus out"); out = std::move(p); out_name = outn; break;
+                    p->openPort(i, "EPS out"); out = std::move(p); out_name = outn; break;
                 }
                 if (!out && error.empty()) error = "MIDI Out not found: " + outn;
             }
@@ -370,11 +370,11 @@ static std::string clip(const std::string &s, size_t n) { return s.size() <= n ?
 
 // ------------------------------------------------------------------ main
 static void usage() {
-    printf("eps16 [--disk image.img] [--mem MB] [--u28 u28.bin --u27 u27.bin] [--midi-in N] [--midi-out N]\n"
+    printf("eps16 [--disk image.img] [--mem MB] [--upper upper.bin --lower lower.bin] [--midi-in N] [--midi-out N]\n"
            "      [--list-midi] [--readonly] [--no-fx] [--real-disk-speed] [--scale F]\n"
            "      [--audio-driver ID] [--audio-in] [--list-audio] [--input-wav file.wav]\n"
            "      [--scsi-dir DIR] [--scsi ID:image[:cd]] [--no-scsi] [--boot floppy|scsi]\n"
-           "Audio and MIDI devices are chosen on the options page (F10) and saved in eps16.cfg.\n");
+           "Audio and MIDI devices are chosen on the options page (F10) and saved in eps.cfg.\n");
 }
 
 #ifdef _WIN32
@@ -382,11 +382,11 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetConsoleProcessList(u
 extern "C" __declspec(dllimport) int __stdcall FreeConsole(void);
 #endif
 
-// first disk image in dir: os130.img if present, otherwise the first disk image (.img, .ede, .eda, .hfe; alphabetically)
+// first disk image in dir: eps_os249.img if present, otherwise the first disk image (.img, .ede, .eda, .hfe; alphabetically)
 static std::string find_disk(const std::string &dir) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    for (const char *n : { "/os130.img", "/Ensoniq_EPS16_OS_v130_untouched_Omniflop_format.img" })
+    for (const char *n : { "/eps_os249.img", "/eps_c_os249.img", "/os249.img" })
         if (fs::exists(dir + n, ec)) return dir + n;
     std::vector<std::string> imgs;
     for (auto &e : fs::directory_iterator(dir, ec)) {
@@ -400,7 +400,7 @@ static std::string find_disk(const std::string &dir) {
 
 static void fatal(const std::string &msg) {
     fprintf(stderr, "%s\n", msg.c_str());
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ensoniq EPS-16 Plus", msg.c_str(), nullptr);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ensoniq EPS", msg.c_str(), nullptr);
 }
 
 int main(int argc, char **argv) {
@@ -416,7 +416,7 @@ int main(int argc, char **argv) {
     }
 #endif
     std::string rom_dir = "roms"; bool lo_set = false, hi_set = false;
-    std::string lo = "roms/eps16plus-u28.bin", hi = "roms/eps16plus-u27.bin", disk;   // lo = even (U28), hi = odd (U27)
+    std::string lo = "roms/EPSm-2_41-upper.bin", hi = "roms/EPSm-2_41-lower.bin", disk;   // lo = even (upper), hi = odd (lower)
     bool force_bank0 = false;
     int ram_mb = 2, midi_in_port = -2, midi_out_port = -2;    // 2 MB sound memory = maximum expansion
     bool readonly = false, list_midi = false, nofx = false, real_disk = false;
@@ -437,8 +437,8 @@ int main(int argc, char **argv) {
         std::string a = argv[i];
         auto next = [&]() { return std::string(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--disk") disk = next();
-        else if (a == "--u28" || a == "--lo") { lo = next(); lo_set = true; }
-        else if (a == "--u27" || a == "--hi") { hi = next(); hi_set = true; }
+        else if (a == "--upper" || a == "--u28" || a == "--lo") { lo = next(); lo_set = true; }
+        else if (a == "--lower" || a == "--u27" || a == "--hi") { hi = next(); hi_set = true; }
         else if (a == "--roms") rom_dir = next();
         else if (a == "--mem" || a == "--ram") ram_mb = atoi(next().c_str());
         else if (a == "--bank0-ram") force_bank0 = true;   // (the memory mod, for this run)
@@ -495,10 +495,10 @@ int main(int argc, char **argv) {
     std::string rom_found;                          // the folder the ROMs came from
     std::string rom_chosen;                         // ... when the user pointed at it (now or before)
     std::string pref_early;                         // per-user folder (settings)
-    if (char *pp = SDL_GetPrefPath("Ensoniq", "EPS16emu")) { pref_early = pp; SDL_free(pp); }
+    if (char *pp = SDL_GetPrefPath("Ensoniq", "EPSemu")) { pref_early = pp; SDL_free(pp); }
     Settings saved;                                 // a ROM folder chosen before is remembered there
-    if (!pref_early.empty()) saved.load(pref_early + "eps16.cfg");
-    saved.path = pref_early + "eps16.cfg";
+    if (!pref_early.empty()) saved.load(pref_early + "eps.cfg");
+    saved.path = pref_early + "eps.cfg";
     const std::string user_roms = pref_early.empty() ? std::string() : pref_early + "roms";
     if (!custom_rom_dir && !saved.rom_dir.empty()) rom_dirs.push_back(saved.rom_dir);
     if (!user_roms.empty()) rom_dirs.push_back(user_roms);
@@ -527,7 +527,7 @@ int main(int argc, char **argv) {
         for (auto &d : rom_dirs) show(d);
         std::string where;
         for (auto &l : shown) where += "\n  " + l;
-        std::string msg = "EPS-16 Plus ROM not found.\n\nThe ROM files (eps16plus-u28.bin + eps16plus-u27.bin or u28.bin + u27.bin) were looked for in:" + where;
+        std::string msg = "EPS ROM not found.\n\nThe ROM files (EPSm-2_41-upper.bin + EPSm-2_41-lower.bin, or eps-upper.bin + eps-lower.bin) were looked for in:" + where;
         if (!not_there.empty()) msg += "\n\nThey are not in the chosen folder either:\n  " + not_there;
         msg += "\n\nPut them in a \"roms\" folder next to the program, or choose the folder that holds them.";
         SDL_Init(SDL_INIT_VIDEO);
@@ -535,12 +535,12 @@ int main(int argc, char **argv) {
             { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Quit" },
             { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose folder..." },
         };
-        const SDL_MessageBoxData mb{ SDL_MESSAGEBOX_ERROR, nullptr, "Ensoniq EPS-16 Plus", msg.c_str(), 2, btns, nullptr };
+        const SDL_MessageBoxData mb{ SDL_MESSAGEBOX_ERROR, nullptr, "Ensoniq EPS", msg.c_str(), 2, btns, nullptr };
         int hit = 0;
         fprintf(stderr, "%s\n", msg.c_str());
         if (SDL_ShowMessageBox(&mb, &hit) != 0 || hit != 1) break;
         NativeMenu picker;
-        std::string d = picker.choose_folder_dialog("Choose the folder with the EPS-16 Plus ROM files");
+        std::string d = picker.choose_folder_dialog("Choose the folder with the EPS ROM files");
         if (d.empty()) continue;                    // cancelled: back to the message
         std::vector<std::string> cands{ d };
         for (auto &sd : rom_subdirs(d)) cands.push_back(sd);
@@ -551,10 +551,10 @@ int main(int argc, char **argv) {
     }
     if (!rom_ok) { usage(); return 1; }
     std::string pref_dir;                           // per-user folder (settings, writable disk images)
-    if (char *pp = SDL_GetPrefPath("Ensoniq", "EPS16emu")) { pref_dir = pp; SDL_free(pp); }
+    if (char *pp = SDL_GetPrefPath("Ensoniq", "EPSemu")) { pref_dir = pp; SDL_free(pp); }
     // start-up mode: from the OS disk image (floppy) or from a SCSI drive with no floppy in the drive
     bool boot_scsi = force_boot == "scsi" ? true : force_boot == "floppy" ? false : [&]() {
-        Settings early; if (!pref_dir.empty()) early.load(pref_dir + "eps16.cfg");
+        Settings early; if (!pref_dir.empty()) early.load(pref_dir + "eps.cfg");
         return early.boot_scsi;
     }();
     // The OS disk image is looked for next to the program only (the "roms" folder in the working directory or next to
@@ -631,9 +631,9 @@ int main(int argc, char **argv) {
     Settings cfg;
     {
         std::string dir;
-        if (char *pp = SDL_GetPrefPath("Ensoniq", "EPS16emu")) { dir = pp; SDL_free(pp); }
-        cfg.load(dir + "eps16.cfg");
-        cfg.path = dir + "eps16.cfg";
+        if (char *pp = SDL_GetPrefPath("Ensoniq", "EPSemu")) { dir = pp; SDL_free(pp); }
+        cfg.load(dir + "eps.cfg");
+        cfg.path = dir + "eps.cfg";
     }
     // record the program's folder: the VST3 plug-in looks for the ROMs, the OS disk and the
     // "scsi" folder there too, so that both use the same files. When the ROMs came from a roms
@@ -686,8 +686,15 @@ int main(int argc, char **argv) {
         startup_msg = err.empty() ? efe_scsi_text({ startup_efe }, label, id, false) : err;
         startup_efe.clear();
     }
+    // The SP-2 SCSI interface counts as fitted only with a drive on it: with none, the boot ROM spends
+    // half a minute looking for one before it reads the floppy.
+    {
+        bool any = false;
+        for (int i = 0; i < 8; i++) if (m.scsi.dev[i]) any = true;
+        if (m.scsi_fitted && !any) { m.scsi_fitted = false; m.reset(); }
+    }
     // FB-2 Flash Bank: its contents live in flashbank/fb2.bin next to the program (or, when that folder
-    // cannot be written, next to eps16.cfg); a missing file = an erased board
+    // cannot be written, next to eps.cfg); a missing file = an erased board
     const std::string pref_folder = std::filesystem::u8path(cfg.path).parent_path().u8string();
     std::string flash_path = FlashBank::file_for(cfg.app_dir, pref_folder, cfg.flash_bank);
     if (!flash_path.empty()) m.flash.load(flash_path);
@@ -762,7 +769,7 @@ int main(int argc, char **argv) {
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1");          // the .exe icon (all sizes) for the window
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
 #endif
-    SDL_Window *win = SDL_CreateWindow("Ensoniq EPS-16 Plus", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    SDL_Window *win = SDL_CreateWindow("Ensoniq EPS", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        (int)(W * scale), (int)(H * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
 #ifndef _WIN32
     if (SDL_Surface *ic = SDL_CreateRGBSurfaceWithFormatFrom((void *)APP_ICON64, 64, 64, 32, 64 * 4, SDL_PIXELFORMAT_ABGR8888)) {
@@ -840,7 +847,7 @@ int main(int argc, char **argv) {
     const int64_t slice = 16000;                    // 1 ms of CPU time
 
     WavRecorder rec;                                // used with mmx held (the emulation thread, and here)
-    rec.fallback_name = "EPS-16 Plus recording";
+    rec.fallback_name = "EPS recording";
     if (!record_dir.empty()) rec.arm(record_dir);
     auto render = [&](float *out, int ch, int frames) {
         std::fill(out, out + (size_t)ch * frames, 0.0f);
@@ -993,7 +1000,7 @@ int main(int argc, char **argv) {
             // own or is switched off (also when the device lacks the outputs it was given).
             if (a == 0) m.aux1_mix = !sep && p != -2;
         }
-        in_rel_l = cfg.in_left - s.in_first; in_rel_r = (int)in_rel_l;   // the EPS-16 Plus has one (mono) input
+        in_rel_l = cfg.in_left - s.in_first; in_rel_r = (int)in_rel_l;   // the EPS has one (mono) input
         if (aio.in_channels() == 2 && cfg.audio_api == "sdl") { in_rel_l = 0; in_rel_r = 0; }
         m.bus_to_main[0] = m.bus_to_main[1] = true;   // BUS 2/3 always reach the main mix, as on the EPS (the OS decides what goes there)
         cur_rate = ok ? aio.rate() : 48000;
@@ -1208,13 +1215,13 @@ int main(int argc, char **argv) {
         r[O_BOOT].items = { "Floppy: the OS disk image", "No floppy: SCSI drive or Flash Bank" };
         r[O_BOOT].sel = edit.boot_scsi ? 1 : 0;
         r[O_DAC].label = "D/A converters";
-        r[O_DAC].items = { "TDA1541A (as the EPS-16 Plus)", "Ideal (perfect converter)" };
+        r[O_DAC].items = { "Original (as the EPS)", "Ideal (perfect converter)" };
         r[O_DAC].sel = edit.dac_tda ? 0 : 1;
         r[O_FLASH].label = "J2 memory connector";
         r[O_FLASH].items = { "empty", "FB-2 Flash Bank (1 MB: OS and instruments)", "2 MB RAM (memory mod, experimental)" };
         r[O_FLASH].sel = edit.flash_bank ? 1 : edit.bank0_ram ? 2 : 0;
         r[O_FAST].label = "Loading / saving";
-        r[O_FAST].items = { "Fast: full speed, no sound meanwhile", "Real speed (as the EPS-16 Plus)" };
+        r[O_FAST].items = { "Fast: full speed, no sound meanwhile", "Real speed (as the EPS)" };
         r[O_FAST].sel = edit.fast_disk ? 0 : 1;
     };
     // a row changed: write it back into `edit` and rebuild the dependent rows
@@ -1242,7 +1249,7 @@ int main(int argc, char **argv) {
                 std::string d = nmenu.choose_folder_dialog("SCSI drive images folder (HD0.img, CD5.iso ...)");
                 if (!d.empty()) edit.scsi_dir = d;
 #if !defined(_WIN32) && !defined(__APPLE__)
-                else opt_msg = "No folder chosen (the dialog needs zenity or kdialog): scsi_dir can also be set in eps16.cfg";
+                else opt_msg = "No folder chosen (the dialog needs zenity or kdialog): scsi_dir can also be set in eps.cfg";
 #endif
             }
             break;
@@ -2048,7 +2055,7 @@ int main(int argc, char **argv) {
 
         // window title: the disk in the drive, "*" when it has unsaved changes
         {
-            std::string tt = std::string("Ensoniq EPS-16 Plus");
+            std::string tt = std::string("Ensoniq EPS");
             if (has_disk) { std::string fn = disk_path; size_t sl = fn.find_last_of("/\\"); if (sl != std::string::npos) fn = fn.substr(sl + 1); tt += "  -  " + fn + (fdc_dirty ? " *" : ""); }
             if (tt != shown_title) { SDL_SetWindowTitle(win, tt.c_str()); shown_title = tt; }
         }
@@ -2354,7 +2361,7 @@ int main(int argc, char **argv) {
                     ui.draw(UiText::BODY, idt, PBX + 34.0f, y + 1.0f, DIM);
                     std::string d;
                     bool have = false;
-                    if (i == 3) d = "the EPS-16 Plus itself";
+                    if (i == 3) d = "the EPS itself";
                     else if (m.scsi.dev[i]) {
                         have = true;
                         const ScsiDevice &dv = *m.scsi.dev[i];

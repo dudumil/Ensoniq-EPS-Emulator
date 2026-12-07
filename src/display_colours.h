@@ -1,5 +1,5 @@
 // Colours of the display (View > Colour): the lit segments of the VFD, and the accent of the
-// panel and of the options page (the purple rules of the EPS-16 Plus panel), which follows the
+// panel and of the options page (the orange-red rules of the EPS-M panel), which follows the
 // display colour.
 #pragma once
 #include <cstdint>
@@ -8,7 +8,7 @@
 
 struct DisplayColour { const char *key, *name; uint32_t vfd, accent; };
 static const DisplayColour DISPLAY_COLOURS[] = {   // (plain C++11: also included by the Objective-C++ menu code)
-    { "cyan",   "Cyan (original)", 0x6ff5ea, 0x6c3a72 },
+    { "cyan",   "Original",        0x6ff5ea, 0xc8502a },   // (the orange-red rules of the EPS-M panel)
     { "red",    "Red",             0xff4b3e, 0x8e3a34 },
     { "yellow", "Yellow",          0xffe45a, 0x8c7c34 },
     { "green",  "Green",           0x6cff7e, 0x357e45 },

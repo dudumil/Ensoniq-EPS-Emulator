@@ -55,7 +55,7 @@ bool Settings::load(const std::string &file) {
 bool Settings::save() const {
     FILE *f = fopen(path.c_str(), "w");
     if (!f) return false;
-    fprintf(f, "# Ensoniq EPS-16 Plus emulator settings\n");
+    fprintf(f, "# Ensoniq EPS emulator settings\n");
     fprintf(f, "audio_driver=%s\naudio_out=%s\naudio_in=%s\n", audio_api.c_str(), audio_out.c_str(), audio_in.c_str());
     fprintf(f, "sample_rate=%u\nbuffer=%u\n", rate, buffer);
     fprintf(f, "# input channel for the sampler (mono; 1 = first input of the device)\ninput_left=%d\n", in_left + 1);
@@ -71,7 +71,7 @@ bool Settings::save() const {
     fprintf(f, "# OEX-6 outputs: aux1_out = AUX 1, aux2_out = BUS 2, aux3_out = BUS 3\n");
     fprintf(f, "# 1 = show the keyboard strip below the panel (F9 / View > Show Keyboard)\nshow_keyboard=%d\n", show_keyboard ? 1 : 0);
     fprintf(f, "# colour of the display (and of the purple rules): cyan (original), red, yellow, green, blue, pink, white, orange, purple\ncolour=%s\n", display_colour(colour).key);
-    fprintf(f, "# dac: tda1541a (the converters of the EPS-16 Plus and OEX-6) or ideal (a perfect converter)\ndac=%s\n", dac_tda ? "tda1541a" : "ideal");
+    fprintf(f, "# dac: tda1541a (the converters of the EPS and OEX-6) or ideal (a perfect converter)\ndac=%s\n", dac_tda ? "tda1541a" : "ideal");
     fprintf(f, "# folder of the SCSI drive images (HD0.img, CD5.iso ...); empty = \"scsi\" next to the program\nscsi_dir=%s\n", scsi_dir.c_str());
     fprintf(f, "# start-up: floppy = load the OS disk image into the floppy drive; scsi = no floppy, boot from a SCSI drive\nboot=%s\n", boot_scsi ? "scsi" : "floppy");
     fprintf(f, "# 1 = FB-2 Flash Bank installed (1 MB flash for the OS and instruments, kept in flashbank/fb2.bin next to the program)\nflash_bank=%d\n", flash_bank ? 1 : 0);

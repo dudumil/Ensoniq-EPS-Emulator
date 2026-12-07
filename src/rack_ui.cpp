@@ -297,12 +297,12 @@ void RackUI::draw(const RackState &s, VfdRenderer &vfd) {
         bool ron = r == 1 || (r == 2 && led_blink), yon = yl == 1 || (yl == 2 && led_blink);
         led(PU(270.5f + 27.5f * i), PV(489), 13, 9, yon ? 0xffa020 : 0xff2a1a, ron || yon);
     }
-    // purple rules: Page / track numbers / Data Entry, Sequencer
+    // the rules (orange-red on the EPS-M): Patch Selects / track numbers / Data Entry, Sequencer
     {
         const uint32_t PURPLE = accent_;
         // (a pair of thin lines, as printed)
         auto hr = [&](float x0, float x1, float y) { fill(prect(x0, y - 1.5f, x1, y - 0.85f), PURPLE); fill(prect(x0, y + 0.85f, x1, y + 1.5f), PURPLE); };
-        hr(60, 143, 531); hr(179, 265, 531);
+        hr(60, 116, 531); hr(206, 265, 531);                   // (either side of Patch Selects)
         for (int i = 0; i < 7; i++) hr(275 + 27.5f * i, 293.5f + 27.5f * i, 531);
         hr(468, 470, 531); hr(470, 547, 531); hr(606, 672.5f, 531);
         hr(521, 546.5f, 379.5f); hr(605.5f, 672.5f, 379.5f);
