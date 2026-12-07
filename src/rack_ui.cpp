@@ -252,7 +252,7 @@ int RackUI::button_at(int x, int y) const {
 RackUI::Area RackUI::area_at(int x, int y) const {
     auto in = [&](SDL_FRect r) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; };
     if (in(prect(33, 418, 63, 472))) return POWER;
-    if (in(prect(723, 360, 734, 405))) return EJECT;
+    if (in(prect(725, 356.5f, 735, 405.5f))) return EJECT;
     if (in(prect(681.5f, 352.5f, 737.5f, 540))) return DRIVE;
     return NONE;
 }
@@ -357,16 +357,15 @@ void RackUI::draw(const RackState &s, VfdRenderer &vfd) {
         fill(prect(694.4f, 404.6f, 706.6f, 529.6f), 0x030303);              // the opening
         fill(prect(694.4f, 529.6f, 706.6f, 535.6f), 0x2a2b2f);              // the flared notch at the bottom
         fill(prect(694.4f, 529.6f, 706.6f, 530.3f), 0x3a3b40);
-        if (s.disk) {   // the edge of the disk in the slot
-            vgrad(prect(696.0f, 404.6f, 705.0f, 528.5f), 0x3f8ade, 0x2b66b4);
-            fill(prect(696.0f, 420, 698.6f, 512), 0xc9ccd2);                // the label's edge
-            fill(prect(704.4f, 404.6f, 705.0f, 528.5f), 0x1d4b86);
+        if (s.disk) {   // the edge of the disk, from the top of the door flap down (grey, as in the other emulators)
+            vgrad(prect(696.0f, 358.5f, 705.0f, 528.5f), 0x8f9196, 0x6c6e72);
+            fill(prect(696.0f, 358.5f, 697.0f, 528.5f), 0xb0b2b6);
         }
-        // eject button: tall and narrow, rounded at the top
-        fill(prect(723.0f, 360.2f, 733.6f, 405.0f), 0x050506);
-        vgrad(prect(723.6f, 361.6f, 733.0f, 404.4f), 0x2a2b2f, 0x18191b);
-        fill(prect(724.4f, 360.8f, 732.2f, 361.6f), 0x2a2b2f);
-        fill(prect(723.6f, 362.0f, 724.4f, 404.4f), 0x3c3d42);              // lit left edge
+        // eject button: as tall as the recess, a little apart from it, rounded at the top
+        fill(prect(725.2f, 356.8f, 735.0f, 405.2f), 0x050506);
+        vgrad(prect(725.8f, 358.0f, 734.4f, 404.6f), 0x2a2b2f, 0x18191b);
+        fill(prect(726.6f, 357.4f, 733.6f, 358.0f), 0x2a2b2f);
+        fill(prect(725.8f, 358.4f, 726.6f, 404.6f), 0x3c3d42);              // lit left edge
         // the LED window, with a light frame
         fill(prect(725.9f, 414.8f, 730.2f, 426.4f), 0x7a7c80);
         fill(prect(726.6f, 415.5f, 729.5f, 425.7f), 0x0a0a0a);
