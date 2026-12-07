@@ -35,7 +35,7 @@ Eps16::Eps16() {
     ram.assign(0x10000, 0);
     set_wave_mb(1);
     duart.xtal = 5000000.0;           // X1 = 10 MHz / 2 (sequencer timer: 2500 x 2 / 5 MHz = 1 ms)
-    duart.ip2_hz = 1250000.0;         // IP2 = OTIS E clock
+    duart.ip2_hz = 800000.0;          // IP2 = the 68000 E clock (8 MHz / 10)
     duart.baud[0] = duart.baud[1] = 31250.0;   // IP3/IP4 = 500 kHz (/16)
     duart.ip = 0x7f;
     duart.irq = [this](bool s) { irq_duart = s; update_ipl(); };
@@ -57,26 +57,24 @@ Eps16::Eps16() {
     panel.eps = true;
     esp.defer_gpr_reads = !getenv("EPS_NODEFER");
     panel.send = [this](uint8_t b) { if (panel.log) fprintf(stderr, "[PANEL->CPU %.4f] %02x\n", total_cycles / cpu_clock, b); duart.rx_byte(1, b); };
-    otis.irq_cb = [this](bool s) { irq_otis = s; update_ipl(); };
-    otis.read_sample = [this](int bank, uint32_t addr) -> uint16_t {
-        if (!bank) return !wave0.empty() ? wave0[addr & 0xfffff] : flash.installed() ? flash.sample(addr) : 0;
-        if (addr >= wave_words) return 0;
-        return wave[addr];
-    };
-    otis.read_sample_ctx = this;
-    otis.read_sample_fn = [](void *ctx, int bank, uint32_t addr) -> uint16_t {   // (the same, without std::function)
+    doc.irq_cb = [this](bool s) { irq_doc = s; update_ipl(); };
+    doc.read_sample_ctx = this;
+    doc.read_sample_fn = [](void *ctx, uint32_t addr) -> uint16_t {
+        // DOC II word addresses run from CPU $600000 (the sound RAM the OS sizes from there)
         const Eps16 *m = (const Eps16 *)ctx;
-        if (!bank) return !m->wave0.empty() ? m->wave0[addr & 0xfffff] : m->flash.installed() ? m->flash.sample(addr) : 0;
-        if (addr >= m->wave_words) return 0;
-        return m->wave[addr];
+        const uint32_t w = addr + 0x40000;
+        return w < m->wave_words ? m->wave[w] : 0;
     };
-    otis.read_pot = [this]() -> uint16_t {
+    doc.read_adc = [this]() -> uint16_t {
         int sel = ((op_pins >> 6) & 1) | (((op_pins >> 4) & 1) << 1) | (((op_pins >> 5) & 1) << 2);
-        if (DBG(EPS_DBG_POT)) fprintf(stderr, "POT %.4f sel=%d -> %d pc=%06x a2=%06x a3=%06x st=%04x f=%04x hi=%04x lo=%04x\n", total_cycles / cpu_clock, sel, analog[sel] & 0x3ff, last_pc(),
-            m68k_get_reg(NULL, M68K_REG_A2), m68k_get_reg(NULL, M68K_REG_A3), m68k_read_memory_16(m68k_get_reg(NULL, M68K_REG_A2)), m68k_read_memory_16(m68k_get_reg(NULL, M68K_REG_A2)+6), m68k_read_memory_16(m68k_get_reg(NULL, M68K_REG_A2)+8), m68k_read_memory_16(m68k_get_reg(NULL, M68K_REG_A2)+10));
+        if (sel == AN_SAMPLE) {   // the sampling input: centred at 512
+            float v = next_input();
+            int iv = 512 + (int)(v * 511.0f); iv = iv < 0 ? 0 : iv > 1023 ? 1023 : iv;
+            return (uint16_t)(iv << 5);
+        }
         const uint16_t v = analog[sel] & 0x3ff;
         seed_pot_filter(v);
-        return v;
+        return (uint16_t)(v << 5);
     };
     dmac.mem_r8 = [this](uint32_t a) { return (uint8_t)read(a, 1); };
     dmac.mem_w8 = [this](uint32_t a, uint8_t v) { write(a, v, 1); };
@@ -128,7 +126,7 @@ void Eps16::reset() {
     duart.reset();
     dmac.reset();
     fdc.reset();
-    otis.reset();
+    doc.reset();
     esp.reset();
     esp.set_halt(true);
     panel.reset();
@@ -139,7 +137,7 @@ void Eps16::reset() {
     if (scsi_fitted) scsi.raise(0x00);
     op_pins = 0xff;
     boot_overlay = true;
-    irq_duart = irq_dmac = irq_otis = false;
+    irq_duart = irq_dmac = irq_doc = false;
     m68k_init();
     m68k_set_cpu_type(M68K_CPU_TYPE_68000);
     m68k_pulse_reset();
@@ -167,9 +165,9 @@ void Eps16::seed_pot_filter(uint16_t v) {
 
 uint32_t Eps16::last_pc() const { return m68k_get_reg(NULL, M68K_REG_PPC); }
 
-// GLU interrupt encoder (IPL1/IPL0): DUART 3, DMAC 2, OTIS 1
+// interrupt levels: DUART 3, DMAC 2 (both vectored), DOC II 1 (autovector)
 void Eps16::update_ipl() {
-    int l = irq_duart ? 3 : irq_dmac ? 2 : irq_otis ? 1 : 0;
+    int l = irq_duart ? 3 : irq_dmac ? 2 : irq_doc ? 1 : 0;
     m68k_set_irq(l);
 }
 
@@ -185,8 +183,8 @@ uint32_t Eps16::io_read(uint32_t a, int sz) {
     uint8_t v8 = 0xff;
     switch (page) {
     case 0x200000: {
-        uint16_t v = otis.read((a >> 1) & 15);
-        if (trace_io) fprintf(stderr, "OTIS R %02x = %04x pc=%06x\n", (a >> 1) & 15, v, last_pc());
+        uint16_t v = doc.read((a >> 1) & 15);
+        if (trace_io) fprintf(stderr, "DOC R %02x = %04x pc=%06x\n", (a >> 1) & 15, v, last_pc());
         return sz == 2 ? v : (a & 1) ? (v & 0xff) : (v >> 8);
     }
     case 0x240000: {
@@ -216,11 +214,11 @@ void Eps16::io_write(uint32_t a, uint32_t v, int sz) {
     if (trace_io && page != 0x200000) fprintf(stderr, "IO W%d %06x = %x pc=%06x\n", sz * 8, a, v, last_pc());
     switch (page) {
     case 0x200000:
-        if (trace_io) fprintf(stderr, "OTIS W %02x = %04x pc=%06x\n", (a >> 1) & 15, v, last_pc());
-        if (DBG(EPS_DBG_VOL)) { int r = (a >> 1) & 15; if (r <= 11) fprintf(stderr, "V %.5f p%02x r%d %04x sz%d pc=%06x sr=%04x\n", total_cycles / cpu_clock, otis.read(15), r, v, sz, last_pc(), m68k_get_reg(NULL, M68K_REG_SR)); }
-        if (sz == 2) otis.write((a >> 1) & 15, v);
-        else if (a & 1) otis.write((a >> 1) & 15, v & 0xff, 0x00ff);
-        else otis.write((a >> 1) & 15, (v & 0xff) << 8, 0xff00);
+        if (trace_io) fprintf(stderr, "DOC W %02x = %04x pc=%06x\n", (a >> 1) & 15, v, last_pc());
+        if (DBG(EPS_DBG_VOL)) { int r = (a >> 1) & 15; fprintf(stderr, "V %.5f p%02x r%d %04x sz%d pc=%06x sr=%04x\n", total_cycles / cpu_clock, doc.read(15), r, v, sz, last_pc(), m68k_get_reg(NULL, M68K_REG_SR)); }
+        if (sz == 2) doc.write((a >> 1) & 15, v);
+        else if (a & 1) doc.write((a >> 1) & 15, v & 0xff, 0x00ff);
+        else doc.write((a >> 1) & 15, (v & 0xff) << 8, 0xff00);
         return;
     case 0x240000:
         if (sz == 2) { dmac.write(a & 0xfe, v >> 8); dmac.write((a & 0xfe) | 1, v & 0xff); }
@@ -309,56 +307,28 @@ float Eps16::next_input() {
     return in_last;
 }
 
-void Eps16::otis_frame() {
-    int32_t ch[8];
-    otis.generate_frame(ch);
-    // The EPS-16 Plus takes the OTIS serial words the other way round (the OTIS "left" word is
-    // the right channel at the outputs and at the ESP): a voice panned left must come out left.
-    for (int c = 0; c < 4; c++) std::swap(ch[c * 2], ch[c * 2 + 1]);
+// One DOC II frame. Output channels 0-7 reach the main outputs through the panner: CA0-CA2 switch
+// three resistors (16K, 8.2K, 3.9K: weights 1, 2, 4) between the right (bit low) and the left (bit
+// high) summing amplifiers. CA3 inhibits the panner: channels 8-15 are for the OEX-8 expander only
+// (here: its outputs 1-6 on the three AUX pairs; silent while those are not taken out - the OS
+// also parks its idle voices on channel 9).
+void Eps16::doc_frame() {
+    int32_t ch[16];
+    doc.generate_frame(ch);
     double l = 0, r = 0;
-    float aux[6] = {};
-    const bool sampen = (op_pins & 0x04) != 0;
-    // Serial port: a stereo word takes 32 bits at 2.5 MHz = 128 OTIS clocks. With fewer than 8
-    // voices (ACT < 7, used while sampling) a frame is shorter than that, so only every other
-    // frame is latched and sent to the ESP (OTIS spec 4.5): the ESP then runs at half the frame rate.
-    const int frame_clocks = 16 * (otis.active_voices() + 1);
-    ser_clock += frame_clocks;
-    const bool ser_word = ser_clock >= ser_next;
-    if (ser_word) ser_next = ser_clock + 128;
-    if (ser_word) {   // the ESP always runs (the OS talks to it); with the effects off its output is bypassed
-        for (int p = 0; p < 4; p++) {
-            bool on = p < 2 || bus_to_main[p - 2];    // BUS 2/3 can be kept out of the main mix
-            esp.ser_w(p * 2, on ? (int16_t)ch[p * 2] : 0); esp.ser_w(p * 2 + 1, on ? (int16_t)ch[p * 2 + 1] : 0);
-        }
-        if (sampen) {
-            esp_rate = otis_clock / (double)(frame_clocks * ((128 + frame_clocks - 1) / frame_clocks));
-            // SAMPEN: the 74LS157 puts the PCM78 A/D converter (mono) on the ESP's SER0 input
-            float v = next_input();
-            int iv = (int)(v * 32767.0f); iv = iv > 32767 ? 32767 : iv < -32768 ? -32768 : iv;
-            esp.ser_w(0, (int16_t)iv); esp.ser_w(1, (int16_t)iv);
-        }
-        esp.run_frame();
-        if (DBG(EPS_DBG_SER)) {
-            static int16_t pk[16]; static long n = 0;
-            for (int i = 0; i < 8; i++) { pk[i] = std::max<int16_t>(pk[i], std::abs(ch[i])); pk[8 + i] = std::max<int16_t>(pk[8 + i], std::abs(esp.ser_r(i))); }
-            if (++n % 30000 == 0) { fprintf(stderr, "SER in"); for (int i = 0; i < 8; i++) fprintf(stderr, " %d", pk[i]); fprintf(stderr, " | out"); for (int i = 8; i < 16; i++) fprintf(stderr, " %d", pk[i]); fprintf(stderr, " halted=%d\n", esp.halted()); for (auto &x : pk) x = 0; }
-        }
+    for (int c = 0; c < 8; c++) {
+        if (!ch[c]) continue;
+        const double wl = ((c & 1) + 2 * ((c >> 1) & 1) + 4 * ((c >> 2) & 1)) / 7.0;
+        l += ch[c] * wl; r += ch[c] * (1.0 - wl);
     }
-    {
-        l = esp.ser_r(esp_out_port * 2); r = esp.ser_r(esp_out_port * 2 + 1);
-        if (esp.halted()) l = r = 0;
-        if (!fx_enabled) { l = r = 0; for (int c = 0; c < 4; c++) if (c == 0 || (c >= 2 && bus_to_main[c - 2])) { l += ch[c * 2]; r += ch[c * 2 + 1]; } }
-        if (aux1_mix) { l += ch[2]; r += ch[3]; }   // AUX 1 (no effect program reads it)
-        // OEX-6 outputs: the OTIS channels 1-3 (latched serial data, DSER1-3) straight from the OTIS
-        for (int a = 0; a < 3; a++) { aux[a * 2] = ch[(1 + a) * 2] / 32768.0f; aux[a * 2 + 1] = ch[(1 + a) * 2 + 1] / 32768.0f; }
-    }
-    const float k = 1.0f / 32768.0f;
+    float aux[6];
+    for (int a = 0; a < 6; a++) aux[a] = ch[8 + a] / 65536.0f;
+    if (op_pins & 0x04) l = r = 0;          // OP2: MUTE (pin high = muted)
+    const float k = 1.0f / 65536.0f;        // (the analog gain: room for several voices on one channel)
     float cur[8] = { (float)l * k, (float)r * k };
     for (int a = 0; a < 3; a++)
         if (!aux_to_main[a]) { cur[2 + a * 2] = aux[a * 2]; cur[3 + a * 2] = aux[a * 2 + 1]; }
-    const bool sep = aux_separate();
-    // the D/A converters (main, the three OEX-6 buses) and the computer's sample rate
-    dac.push(cur, sep, otis.sample_rate(otis_clock), out_rate, audio, audio_aux);
+    dac.push(cur, aux_separate(), doc.sample_rate(doc_clock), out_rate, audio, audio_aux);
 }
 
 // ------------------------------------------------------------------ disk
@@ -382,13 +352,13 @@ void Eps16::run(int64_t clocks) {
         if (scsi_fitted) dmac.set_req(1, scsi.dreq());
         duart_acc += c * (duart.xtal / cpu_clock);
         if (duart_acc >= 16) { duart.run(duart_acc); duart_acc = 0; }
-        otis_acc += c * (otis_clock / cpu_clock);
-        double frame_clocks = 16.0 * (otis.active_voices() + 1);
-        while (otis_acc >= frame_clocks) { otis_acc -= frame_clocks; otis_frame(); }
+        doc_acc += c * (doc_clock / cpu_clock);
+        double frame_clocks = 16.0 * (doc.active_voices() + 1);
+        while (doc_acc >= frame_clocks) { doc_acc -= frame_clocks; doc_frame(); }
         // drive status inputs
         duart.set_ip(0, fdc.has_disk());    // DSTAT: high = disk in the drive (the other way round from the EPS-16 Plus)
         if (fdc.step_count != last_steps) { last_steps = fdc.step_count; if (fdc.has_disk()) dskchg = true; }
-        duart.set_ip(1, dskchg);            // /DSKCHG: low after a disk change until the head steps
+        duart.set_ip(1, !dskchg);           // DSK CH: high after a disk change until the head steps (inverted on the EPS)
     }
     const uint32_t act = fdc.activity + scsi.activity.load(std::memory_order_relaxed) + flash.activity;
     if (act != disk_act) { disk_act = act; disk_clock = total_cycles; }

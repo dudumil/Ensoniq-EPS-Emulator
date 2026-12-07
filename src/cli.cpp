@@ -124,7 +124,7 @@ int main(int argc, char **argv) {
     if (const char *e = getenv("EPS_TRACE_N")) {
         static long n = atol(e); static uint32_t lo = 0, hi = 0xffffff;
         if (const char *r = getenv("EPS_TRACE_RANGE")) sscanf(r, "%x:%x", &lo, &hi);
-        m.on_instr = [](uint32_t pc) { if (n > 0 && pc >= lo && pc <= hi) { n--; char b[128]; m68k_disassemble(b, pc, M68K_CPU_TYPE_68000); fprintf(stderr, "%06x %s  D0=%08x D2=%08x A0=%08x A7=%08x\n", pc, b, m68k_get_reg(NULL, M68K_REG_D0), m68k_get_reg(NULL, M68K_REG_D2), m68k_get_reg(NULL, M68K_REG_A0), m68k_get_reg(NULL, M68K_REG_A7)); } };
+        m.on_instr = [](uint32_t pc) { if (n > 0 && pc >= lo && pc <= hi) { n--; char b[128]; m68k_disassemble(b, pc, M68K_CPU_TYPE_68000); fprintf(stderr, "%06x %s  D0=%08x D2=%08x D3=%08x D4=%08x D5=%08x A0=%08x A3=%08x A7=%08x\n", pc, b, m68k_get_reg(NULL, M68K_REG_D0), m68k_get_reg(NULL, M68K_REG_D2), m68k_get_reg(NULL, M68K_REG_D3), m68k_get_reg(NULL, M68K_REG_D4), m68k_get_reg(NULL, M68K_REG_D5), m68k_get_reg(NULL, M68K_REG_A0), m68k_get_reg(NULL, M68K_REG_A3), m68k_get_reg(NULL, M68K_REG_A7)); } };
     }
     if (const char *e = getenv("EPS_DISASM")) {
         uint32_t lo, hi; sscanf(e, "%x:%x", &lo, &hi);
@@ -185,7 +185,7 @@ int main(int argc, char **argv) {
         uint32_t lo, hi; sscanf(e, "%x:%x", &lo, &hi);
         for (uint32_t p = lo; p < hi;) { char b[128]; int n = m68k_disassemble(b, p, M68K_CPU_TYPE_68000); printf("%06x %s\n", p, b); p += n; }
     }
-    if (getenv("EPS_DUMP_OTIS")) m.otis.dump(stdout);
+    if (getenv("EPS_DUMP_DOC")) m.doc.dump(stdout);
     if (getenv("EPS_DUMP_ESP")) { m.esp.list_program(stdout); printf("esp halted=%d\n", m.esp.halted()); }
     if (const char *f = getenv("EPS_DUMP_WAVE")) { FILE *o = fopen(f, "wb"); fwrite(m.wave.data(), 2, m.wave.size(), o); fclose(o); }
     if (const char *f = getenv("EPS_DUMP_RAM")) { FILE *o = fopen(f, "wb"); fwrite(m.ram.data(), 1, m.ram.size(), o); fclose(o); }
