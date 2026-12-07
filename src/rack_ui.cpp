@@ -252,7 +252,7 @@ int RackUI::button_at(int x, int y) const {
 RackUI::Area RackUI::area_at(int x, int y) const {
     auto in = [&](SDL_FRect r) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; };
     if (in(prect(33, 418, 63, 472))) return POWER;
-    if (in(prect(721, 375, 734, 402))) return EJECT;
+    if (in(prect(708, 357, 735, 404.5f))) return EJECT;
     if (in(prect(681.5f, 352.5f, 737.5f, 540))) return DRIVE;
     return NONE;
 }
@@ -297,29 +297,25 @@ void RackUI::draw(const RackState &s, VfdRenderer &vfd) {
         bool ron = r == 1 || (r == 2 && led_blink), yon = yl == 1 || (yl == 2 && led_blink);
         led(PU(270.5f + 27.5f * i), PV(489), 13, 9, yon ? 0xffa020 : 0xff2a1a, ron || yon);
     }
-    // the rules (orange-red on the EPS-M): Patch Selects / track numbers / Data Entry, Sequencer
+    // the EPS-M's rules: one orange line under each section name
     {
-        const uint32_t PURPLE = accent_;
-        // (a pair of thin lines, as printed)
-        auto hr = [&](float x0, float x1, float y) { fill(prect(x0, y - 1.5f, x1, y - 0.85f), PURPLE); fill(prect(x0, y + 0.85f, x1, y + 1.5f), PURPLE); };
-        hr(60, 116, 531); hr(206, 265, 531);                   // (either side of Patch Selects)
-        for (int i = 0; i < 7; i++) hr(275 + 27.5f * i, 293.5f + 27.5f * i, 531);
-        hr(468, 470, 531); hr(470, 547, 531); hr(606, 672.5f, 531);
-        hr(521, 546.5f, 379.5f); hr(605.5f, 672.5f, 379.5f);
+        auto rule = [&](float x0, float x1, float y) { fill(prect(x0, y - 0.7f, x1, y + 0.7f), accent_); };
+        rule(120, 251, 533.6f);                                // Patch Selects
+        rule(257.5f, 529, 533.6f);                             // Instrument . Tracks
+        rule(535, 672.5f, 533.6f);                             // Data Entry
+        rule(534, 672.5f, 382.2f);                             // Sequencer
+        // Loaded / Selected: thin lines to the first LED and down beside the last button
+        const uint32_t W = 0xc9cacd;
+        fill(prect(255.2f, 484.6f, 255.7f, 489.4f), W); fill(prect(255.2f, 488.9f, 265.5f, 489.4f), W);
+        fill(prect(478.6f, 484.6f, 479.1f, 513.3f), W); fill(prect(476.8f, 512.8f, 479.1f, 513.3f), W);
     }
-    // arrow triangles (outlines) above / beside the cursor buttons
+    // arrow triangles (solid white) above / beside the cursor buttons
     auto tri = [&](float x1, float y1, float x2, float y2, float x3, float y3) {
         x1 = PU(x1); x2 = PU(x2); x3 = PU(x3); y1 = PV(y1); y2 = PV(y2); y3 = PV(y3);
-        SDL_Color c{ 0xd2, 0xd3, 0xd5, 255 }, b{ 0x1a, 0x1b, 0x1d, 255 };
-        float cx = (x1 + x2 + x3) / 3, cy = (y1 + y2 + y3) / 3, sh = 0.6f;
-        SDL_Vertex v[6] = {
-            { { X(x1), Y(y1) }, c, {0, 0} }, { { X(x2), Y(y2) }, c, {0, 0} }, { { X(x3), Y(y3) }, c, {0, 0} },
-            { { X(cx + (x1 - cx) * sh), Y(cy + (y1 - cy) * sh) }, b, {0, 0} },
-            { { X(cx + (x2 - cx) * sh), Y(cy + (y2 - cy) * sh) }, b, {0, 0} },
-            { { X(cx + (x3 - cx) * sh), Y(cy + (y3 - cy) * sh) }, b, {0, 0} } };
+        SDL_Color c{ 0xe4, 0xe5, 0xe7, 255 };
+        SDL_Vertex v[3] = { { { X(x1), Y(y1) }, c, {0, 0} }, { { X(x2), Y(y2) }, c, {0, 0} }, { { X(x3), Y(y3) }, c, {0, 0} } };
         SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
         SDL_RenderGeometry(R, nullptr, v, 3, nullptr, 0);
-        SDL_RenderGeometry(R, nullptr, v + 3, 3, nullptr, 0);
     };
     tri(576, 411.5f, 571.5f, 416.5f, 580.5f, 416.5f);      // up
     tri(576, 448, 571.5f, 443, 580.5f, 443);               // down
@@ -345,30 +341,36 @@ void RackUI::draw(const RackState &s, VfdRenderer &vfd) {
     // ---- data entry slider
     slider_knob(DATA_X, DATA_TOP, DATA_BOT, s.data);
 
-    // ---- floppy drive (mounted vertically)
+    // ---- floppy drive (mounted vertically), as on the EPS-M: a black bezel, the slot on the left,
+    //      the eject button at the top right over the door, a small window for the LED
     {
-        fill(prect(680.5f, 351.5f, 738.5f, 541), 0x2c2d31);
-        fill(prect(681.5f, 352.5f, 737.5f, 540), 0x070708);
-        vgrad(prect(684, 355, 735, 537.5f), 0x1e1f22, 0x18191b);
-        fill(prect(690, 360, 718, 532), 0x101113);           // slot recess
-        fill(prect(698, 362.5f, 709, 527), 0x050506);        // the disk opening
-        if (s.disk) {
-            vgrad(prect(700, 365, 707, 524), 0x8f9196, 0x6c6e72);
-            fill(prect(700, 365, 701, 524), 0xb0b2b6);
+        fill(prect(680.5f, 351.5f, 738.5f, 541), 0x1d1e21);                 // bezel edge
+        vgrad(prect(681.5f, 352.5f, 737.5f, 540), 0x111214, 0x0c0d0e);       // bezel
+        // the slot: a deep recess, flared at the bottom
+        fill(prect(685, 357, 708, 534), 0x1a1b1e);
+        vgrad(prect(686, 358, 707, 533), 0x060607, 0x09090a);
+        fill(prect(688.5f, 360, 704.5f, 528.5f), 0x020202);                 // the opening
+        fill(prect(689.5f, 528.5f, 702.5f, 532.5f), 0x2e2f33);              // (the notch under it)
+        if (s.disk) {   // the edge of the disk, sticking out of the slot (a blue disk, its label side)
+            vgrad(prect(690, 361, 702.5f, 527.5f), 0x3f8ade, 0x2b66b4);
+            vgrad(prect(690, 361, 702.5f, 369), 0x2f6fc4, 0x3f8ade);
+            fill(prect(690, 383, 694.5f, 506), 0xc9ccd2);                   // the label's edge
+            fill(prect(701.8f, 361, 702.5f, 527.5f), 0x1d4b86);
         }
         // eject button
-        fill(prect(721, 375, 734, 402), 0x0c0c0d);
-        vgrad(prect(722, 376, 733, 401), 0x34353a, 0x26272b);
-        fill(prect(722, 376, 733, 377), 0x55565b);
-        // activity LED
-        fill(prect(724.5f, 478, 731, 492), 0x1a1b1d);
-        led(PU(727.75f), PV(485), 6, 20, 0xffa020, s.drive_busy);
+        fill(prect(708, 357, 735, 404.5f), 0x050506);
+        vgrad(prect(709, 358, 734, 403.5f), 0x26272b, 0x161719);
+        fill(prect(709, 358, 734, 359), 0x3a3b40);
+        // the door under it, and the LED window
+        vgrad(prect(708, 406, 735, 534), 0x141517, 0x0f1011);
+        fill(prect(708, 405.2f, 735, 406), 0x2a2b2f);
+        fill(prect(727.8f, 411.5f, 733.5f, 427), 0x262729);
+        fill(prect(728.5f, 412.3f, 732.8f, 426.2f), 0x060606);
+        led(PU(730.65f), PV(419.25f), 7, 26, 0xffa020, s.drive_busy);
     }
 
-    // ---- SCSI activity LED over the floppy drive: blinks while the bus is in use, slowly while
-    //      reading (4 Hz) and fast while writing (10 Hz); a burst keeps it blinking for 300 ms
+    // (no SCSI activity LED on the EPS-M front panel)
     last_scsi_lit = scsi_led(s);
-    led(PU(709.5f), PV(337), 14, 8, 0xff2a1a, last_scsi_lit);
 
     // ---- legends
     int i = 0;

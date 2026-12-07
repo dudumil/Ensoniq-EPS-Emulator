@@ -1,126 +1,91 @@
 #!/usr/bin/env python3
-"""Generates src/panel_art.h: the printed legends of the rack front panel, as 4-bit alpha
+"""Generates src/panel_art.h: the printed legends of the EPS-M rack front panel, as 4-bit alpha
 bitmaps, for the SDL front end.
 
-Usage: python3 tools/make_panel_art.py [path/to/FreeSans.ttf]
+Usage: python3 tools/make_panel_art.py
 
-Positions are in "panel units": the coordinates of a 1870 x 515 front panel (rack ears
-included), measured on a photo of an EPS-16 Plus rack; the legends are those of the EPS-M. The front end
-scales them to the window.
-Only the functional legends are drawn (button names, numbers, section names); logos and
-the model name are left out.
+The buttons, the display and the drive keep the places they have in the EPS-16 Plus front end
+(measured on a photo of an EPS-16 Plus rack: faceplate x 12..764, y 330..557 in photo pixels,
+1870 x 515 "panel units" with the rack ears); the legends are set the way the EPS-M has them:
+the button names in an oblique sans serif, upper and lower case, left aligned just over each
+button (the keypad number on a line of its own above the name), the section names in bold, each
+over a single orange rule (drawn by the front end), "Performance Sampler Module" over the right
+end of the display. The faces are FreeSans (GNU FreeFont).
 """
-import sys, os
+import os
 from PIL import Image, ImageDraw, ImageFont
 
-FONT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', 'third_party', 'fonts', 'CYRVETIC.TTF')
-SC = 0.8              # small capitals: the first letter of each word full size, the others SC
+FF = '/usr/share/fonts/truetype/freefont/'
+FONTS = {'i': FF + 'FreeSansOblique.ttf', 'bi': FF + 'FreeSansBoldOblique.ttf', 'b': FF + 'FreeSansBold.ttf'}
 OUT = os.path.join(os.path.dirname(__file__), '..', 'src', 'panel_art.h')
-RES = 2.25            # texels per panel unit (the window shows ~0.75 px per unit, so 3x)
+RES = 2.25            # texels per panel unit
 
-# colour classes
 GREY, YELLOW, BLUE, SMALL = 0, 1, 2, 3
-# (text, x, y, size, colour, anchor)   x/y = centre of the text (anchor 'l': x = left edge)
-L = []
-# positions measured in pixels on the photo of the EPS-16 Plus rack (faceplate x 12..764, y 330..557)
 def PU(px): return 178 + (px - 12) * 2.237
 def PV(py): return 155 + (py - 330) * 2.237
-# sizes as on the panel (checked against a photo of an EPS-16 Plus rack); letter-spaced titles get
-# the width they have there (wid, panel units)
-WID = {}
-def lab(t, x, y, size=11, col=GREY, anchor='c', wid=None):
-    L.append((t, PU(x), PV(y), size, col, anchor))
-    if wid: WID[len(L) - 1] = wid
+L = []   # (text, x, y, size, colour, anchor, face, tracking)
+def lab(t, x, y, size=15, anchor='l', face='i', col=GREY, track=0.0):
+    L.append((t, PU(x), PV(y), size, col, anchor, face, track))
 
-lab('SCSI ACTIVITY', 709.5, 345.5, 10)   # under the SCSI activity LED, over the floppy drive
-lab('POWER', 48.5, 411, 13); lab('VOLUME', 85, 411, 13); lab('HEADPHONE', 49, 486.5, 13)
-cols = (133.5, 161, 188.5)
-for r, (names, ny, ty) in enumerate(((('ENV 1', 'ENV 2', 'ENV 3'), 352, 372.5), (('PITCH', 'FILTER', 'AMP'), 384, 404),
-                                     (('LFO', 'WAVE', 'LAYER'), 415.5, 436.5))):
-    for k, x in enumerate(cols):
-        lab(str(r * 3 + k + 1), x, ny - 0.5, 15)
-        lab(names[k], x, ty + 1.5, 12.5)
-lab('0', 161, 447, 15)
-# EPS-M: Keybd Range / 0 Track / Sample under the keypad, the two Patch Selects
-lab('KEYBD', 133.5, 470, 12.5); lab('RANGE', 133.5, 476.4, 12.5); lab('TRACK', 161, 470, 12.5); lab('SAMPLE', 188.5, 470, 12.5)
-lab('P A T C H   S E L E C T S', 161, 530.5, 14, wid=180)
-lab('P E R F O R M A N C E   S A M P L E R   M O D U L E', 335, 352, 14, wid=464)
-for x, t in zip((270.50, 298.00, 325.50), ('LOAD', 'CMD', 'EDIT')): lab(t, x, 448.5, 12.5)
-lab('INST', 380.50, 448.5, 12.5); lab('SEQ', 408.00, 441.8, 12.5); lab('SONG', 408.00, 448.5, 12.5)
-lab('MIDI', 435.50, 448.5, 12.5); lab('SYSTEM', 463.00, 448.5, 12.5)
-lab('I N S T R U M E N T  \u2022  T R A C K S', 367, 480, 12.5, wid=212)
-for i in range(8): lab(str(i + 1), 270.5 + 27.5 * i, 530.5, 14)
-lab('RECORD', 547.5, 351, 12.5); lab('STOP \u2022', 576, 344.2, 12.5); lab('CONT', 576, 351, 12.5); lab('PLAY', 604.5, 351, 12.5)
-lab('S E Q U E N C E R', 576, 379.5, 14, wid=110)
-lab('NO \u2022', 548, 490.2, 12.5); lab('CANCEL', 548, 497, 12.5)
-lab('YES \u2022', 603, 490.2, 12.5); lab('ENTER', 603, 497, 12.5)
-lab('D A T A   E N T R Y', 576.5, 530.5, 14, wid=115)
+def over(t, left, top, size=15, line=0):
+    """a button name over a button: left aligned at its left edge; line 0 = just over it"""
+    lab(t, left + 1.0, top - 5.0 - line * 7.0, size)
+
+# power, volume, headphone
+over('Power', 35, 420); over('Volume', 77.5, 420); over('Headphone', 35, 497)
+# the keypad (buttons 27 x 11.5 at x 120 / 147.5 / 175, rows at y 358 / 389.5 / 421 / 453)
+cols = (120, 147.5, 175); rows = (358, 389.5, 421, 453)
+names = (('Env 1', 'Env 2', 'Env 3'), ('Pitch', 'Filter', 'Amp'), ('LFO', 'Wave', 'Layer'))
+for r in range(3):
+    for k in range(3):
+        over(str(r * 3 + k + 1), cols[k], rows[r], 13.5, 1)
+        over(names[r][k], cols[k], rows[r])
+over('Keybd', cols[0], rows[3], 15, 1); over('Range', cols[0], rows[3])
+over('0', cols[1], rows[3], 13.5, 1); over('Track', cols[1], rows[3])
+over('Sample', cols[2], rows[3])
+# mode buttons (x = 257.5 + 27.5 i, top 454)
+mx = lambda i: 257.5 + 27.5 * i
+for i, t in ((0, 'Load'), (1, 'Cmd'), (2, 'Edit'), (4, 'Inst'), (6, 'MIDI'), (7, 'System')): over(t, mx(i), 454)
+over('Seq', mx(5), 454, 15, 1); over('Song', mx(5), 454)
+# instrument / track numbers over the LEDs (y 489), Loaded / Selected
+for i in range(8): lab(str(i + 1), 270.5 + 27.5 * i, 481.0, 13.5, 'c', 'bi')
+lab('Loaded', 262.5, 481.0, 15, 'r')
+lab('Selected', 470.5, 481.0, 15, 'l')
+# sequencer (buttons at y 358: Record 534, Stop 562.5, Play 591)
+over('Record', 534, 358); over('Stop', 562.5, 358, 15, 1); over('Cont', 562.5, 358); over('Play', 591, 358)
+# data entry
+over('Cancel', 535, 501, 15, 1); over('No', 535, 501)
+over('Enter', 590, 501, 15, 1); over('Yes', 590, 501)
+# section names (bold, each over its rule)
+lab('Sequencer', 534, 376.0, 15.5, 'l', 'b')
+lab('Patch Selects', 120, 527.5, 15.5, 'l', 'b')
+lab('Instrument · Tracks', 257.5, 527.5, 15.5, 'l', 'b')
+lab('Data Entry', 535, 527.5, 15.5, 'l', 'b')
+lab('Performance Sampler Module', 506.5, 352.0, 16.5, 'r', 'b', track=0.6)
 
 fonts = {}
-def font(size):
+def font(face, size):
     px = round(size * RES)
-    if px not in fonts: fonts[px] = ImageFont.truetype(FONT, px)
-    return fonts[px]
-
-def pieces(t):
-    """(character, scale) for small capitals. Letter-spaced legends ('P A G E') count a run of
-    two or more spaces as the gap between words."""
-    spaced = len(t) > 2 and all(t[i] == ' ' for i in range(1, len(t), 2) if t[i - 1] != ' ' and i + 1 < len(t) and t[i + 1] != ' ')
-    out, start, run = [], True, 0
-    for ch in t:
-        if ch == ' ':
-            run += 1
-            if not spaced or run >= 2: start = True
-            out.append((ch, 1.0)); continue
-        run = 0
-        letter = ch.isalpha()
-        out.append((ch.upper(), SC if letter and not start else 1.0))
-        if letter or ch.isdigit(): start = False
-        else: start = True
-    return out
+    if (face, px) not in fonts: fonts[(face, px)] = ImageFont.truetype(FONTS[face], px)
+    return fonts[(face, px)]
 
 alpha = bytearray()
 entries = []
-for li, (t, x, y, size, col, anchor) in enumerate(L):
-    f = font(size)
-    fs = ImageFont.truetype(FONT, round(size * RES * SC))
-    _, rt, _, rb = f.getbbox('Ag')
-    asc = f.getmetrics()[0]; asc_s = fs.getmetrics()[0]
-    ps = pieces(t)
-    track = None
-    if li in WID:                      # letter-spaced: drop the spaces, spread the letters to the width
-        words = [w.replace(' ', '') for w in t.split('  ')]
-        ps = []
-        for wi, w in enumerate(words):
-            w = w.strip()
-            if not w: continue
-            if ps: ps.append(('\x00W', 0))
-            for ci, (ch, k) in enumerate(pieces(w)):
-                if ci: ps.append(('\x00L', 0))
-                ps.append((ch, k))
-        letters = sum((f if k == 1.0 else fs).getlength(ch) for ch, k in ps if not ch.startswith('\x00'))
-        nl = sum(1 for ch, k in ps if ch == '\x00L'); nw = sum(1 for ch, k in ps if ch == '\x00W')
-        track = max(0.0, (WID[li] * RES - letters) / max(1, nl + 3 * nw))
-    total = sum((f if k == 1.0 else fs).getlength(ch) for ch, k in ps if not ch.startswith('\x00')) + size * RES * 3
-    if track is not None: total = WID[li] * RES + size * RES * 3
-    W0 = int(total) + 8; H0 = rb - rt + 6
+for (t, x, y, size, col, anchor, face, track) in L:
+    f = font(face, size)
+    asc, desc = f.getmetrics()
+    tr = track * RES
+    W0 = int(f.getlength(t) + tr * len(t)) + 12; H0 = asc + desc + 6
     im = Image.new('L', (W0, H0), 0)
     d = ImageDraw.Draw(im)
-    cx = 3.0
-    for ch, k in ps:
-        if ch == '\x00L': cx += track; continue
-        if ch == '\x00W': cx += track * 3; continue
-        ff = f if k == 1.0 else fs
-        if ch == '\u2022':                 # the small square between two names (SEQ \u25aa SONG)
-            q = size * RES * 0.22; yy = 3 - rt + asc * 0.55
-            d.rectangle((cx + q * 0.6, yy - q / 2, cx + q * 1.6, yy + q / 2), fill=255)
-            cx += q * 2.2; continue
-        if ch in '\u2190\u2192':           # (arrows: not in Cyrvetica)
-            ff = ImageFont.truetype('/usr/share/fonts/truetype/freefont/FreeSans.ttf', round(size * RES))
-        d.text((cx, 3 - rt + (asc - (asc if k == 1.0 else asc_s))), ch, font=ff, fill=255, stroke_width=1, stroke_fill=255)
-        cx += ff.getlength(ch)
+    cx = 4.0
+    for ch in t:
+        d.text((cx, 3), ch, font=f, fill=255)
+        cx += f.getlength(ch) + tr
     bb = im.getbbox() or (0, 0, 1, 1)
-    im = im.crop((max(0, bb[0] - 1), 0, min(W0, bb[2] + 1), H0))
+    # keep the full line height (so that lines of one size share a baseline), trim the sides
+    _, ct, _, cb = d.textbbox((4, 3), 'Hg', font=f)
+    im = im.crop((max(0, bb[0] - 1), max(0, ct - 1), min(W0, bb[2] + 1), min(H0, cb + 1)))
     w, h = im.size
     px = list(im.tobytes())
     if len(px) % 2: px.append(0)
@@ -128,14 +93,13 @@ for li, (t, x, y, size, col, anchor) in enumerate(L):
     for i in range(0, len(px), 2):
         alpha.append((px[i] >> 4) | (px[i + 1] & 0xf0))
     pw, ph = w / RES, h / RES
-    x0 = x - pw / 2 if anchor == 'c' else x
+    x0 = x - pw / 2 if anchor == 'c' else x - pw if anchor == 'r' else x
     y0 = y - ph / 2
     entries.append((x0, y0, pw, ph, w, h, col, off))
 
-
 with open(OUT, 'w') as o:
     o.write('// Generated by tools/make_panel_art.py - do not edit.\n')
-    o.write('// Front panel legends, typeset in Cyrvetica as small capitals (local build), as 4-bit alpha.\n')
+    o.write('// Front panel legends (EPS-M), typeset in FreeSans, as 4-bit alpha.\n')
     o.write('#pragma once\n#include <cstdint>\n\n')
     o.write('struct PanelLegend { float x, y, w, h; uint16_t tw, th; uint8_t colour; uint32_t offset; };\n')
     o.write('static const PanelLegend PANEL_LEGENDS[] = {\n')
