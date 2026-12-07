@@ -65,17 +65,18 @@ Eps16::Eps16() {
         const uint32_t w = addr + 0x40000;
         return w < m->wave_words ? m->wave[w] : 0;
     };
-    doc.read_adc = [this]() -> uint16_t {
+    // the DOC II's A/D, through the 4051 mux (AN0-AN2 = OP6, OP4, OP5): two's complement, full scale
+    // +-32767; the sliders and the pedal give 0..+full scale, the sampling input is centred on 0
+    doc.read_adc = [this]() -> int16_t {
         int sel = ((op_pins >> 6) & 1) | (((op_pins >> 4) & 1) << 1) | (((op_pins >> 5) & 1) << 2);
-        if (sel == AN_SAMPLE) {   // the sampling input: centred at 512
+        if (sel == AN_SAMPLE) {
             float v = next_input();
-            int iv = 512 + (int)(v * 511.0f); iv = iv < 0 ? 0 : iv > 1023 ? 1023 : iv;
-            return (uint16_t)(iv << 5);
+            int iv = (int)(v * 32767.0f); iv = iv < -32768 ? -32768 : iv > 32767 ? 32767 : iv;
+            return (int16_t)iv;
         }
         const uint16_t v = analog[sel] & 0x3ff;
         if (DBG(EPS_DBG_POT)) fprintf(stderr, "ADC %.4f op=%02x sel=%d -> %d pc=%06x\n", total_cycles / cpu_clock, op_pins, sel, v, last_pc());
-        seed_pot_filter(v);
-        return (uint16_t)(v << 5);
+        return (int16_t)(v << 5);
     };
     dmac.mem_r8 = [this](uint32_t a) { return (uint8_t)read(a, 1); };
     dmac.mem_w8 = [this](uint32_t a, uint8_t v) { write(a, v, 1); };

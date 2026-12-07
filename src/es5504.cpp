@@ -1,17 +1,22 @@
 #include "es5504.h"
 
 namespace {
-enum : uint16_t {
-    CR_STOP0 = 0x0001, CR_STOP1 = 0x0002, CR_LPE = 0x0008, CR_BLE = 0x0010,
-    CR_IRQE = 0x0020, CR_DIR = 0x0040, CR_IRQ = 0x0080,
+enum : uint8_t {
+    CR_STOP0 = 0x01, CR_STOP1 = 0x02, CR_STRT = 0x04, CR_LPE = 0x08, CR_BLE = 0x10,
+    CR_IRQE = 0x20, CR_DIR = 0x40, CR_IRQ = 0x80,
     CR_STOPMASK = CR_STOP0 | CR_STOP1,
 };
 constexpr uint32_t ACC_MASK = (1u << 29) - 1;
 constexpr int FRAC = 9;
 
-// one-pole low pass, K a 12-bit coefficient left justified in 16 bits: Yn = K (Xn - Yn-1) + Yn-1
+// the data sheet's one-pole sections; K is the 12-bit coefficient (bits 15-4)
+//   low pass:  Yn = K (Xn - Yn-1) + Yn-1          (K / 4096)
+//   high pass: Yn = Xn - Xn-1 + K Yn-1            (K / 8192 + 0.5: "an offset of .5 has been added")
 inline int32_t lowpass(int32_t x, uint16_t k, int32_t y1) {
     return ((int32_t)(k >> 4) * (x - y1) / 4096) + y1;
+}
+inline int32_t highpass(int32_t x, uint16_t k, int32_t y1, int32_t x1) {
+    return x - x1 + ((int32_t)(k >> 4) * y1) / 8192 + y1 / 2;
 }
 inline int32_t clamp16(int32_t v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
 }
@@ -20,45 +25,51 @@ ES5504::ES5504() { reset(); }
 
 void ES5504::reset() {
     for (auto &v : m_voice) v = Voice{};
-    m_active = 24; m_irqv = 0x80; m_page = 0; m_adc_latch = 0;
+    m_active = 24; m_irqv = 0x80; m_page = 0; m_adc = 0;
 }
 
 void ES5504::generate_voice(Voice &v, int32_t *out) {
     uint32_t acc = v.accum & ACC_MASK;
-    const bool stopped = (v.control & CR_STOPMASK) != 0;
+    // fetch S1 at the accumulator and S2 at accumulator + 1; SF = S1 + ACCfr (S2 - S1)
     const uint32_t a = acc >> FRAC;
-    int32_t s = (int16_t)read_sample_fn(read_sample_ctx, a & 0xfffff);
-    if (interpolate) {
-        // the next sample in the direction of travel
-        const uint32_t b = (v.control & CR_DIR) ? a + 1 : a - 1;
-        const int32_t s2 = (int16_t)read_sample_fn(read_sample_ctx, b & 0xfffff);
-        int32_t frac = acc & ((1 << FRAC) - 1);
-        if (!(v.control & CR_DIR)) frac = ((1 << FRAC) - frac) & ((1 << FRAC) - 1);
-        if (frac) s = s + (((s2 - s) * frac) >> FRAC);
-    }
-    // two-pole low pass (K1)
+    const int32_t s1 = (int16_t)read_sample_fn(read_sample_ctx, a & 0xfffff);
+    const int32_t s2 = (int16_t)read_sample_fn(read_sample_ctx, (a + 1) & 0xfffff);
+    int32_t s = s1 + (((s2 - s1) * (int32_t)(acc & ((1 << FRAC) - 1))) >> FRAC);
+
+    // four cascaded one-pole filters: 1 and 2 low pass (K1); 3 and 4 by LP3 / LP4
     s = lowpass(s, v.k1, v.o1n1); v.o1n1 = s;
     s = lowpass(s, v.k1, v.o2n1); v.o2n2 = v.o2n1; v.o2n1 = s;
+    const bool lp3 = v.ca & 0x10, lp4 = v.ca & 0x20;
+    if (lp3) s = lowpass(s, v.k1, v.o3n1);
+    else if (lp4) s = lowpass(s, v.k2, v.o3n1);
+    else s = highpass(s, v.k2, v.o3n1, v.o2n2);
+    v.o3n2 = v.o3n1; v.o3n1 = s;
+    if (lp4) s = lowpass(s, v.k2, v.o4n1);
+    else s = highpass(s, v.k2, v.o4n1, v.o3n2);
+    v.o4n1 = s;
     s = clamp16(s);
-    out[v.ca & 15] += (int32_t)(((int64_t)s * v.vol) >> 16);
-    if (stopped) return;
+    // the volume D/A is the reference of the waveform D/A: an analog multiplication
+    out[v.ca & 15] += (s * (int32_t)(v.vol >> 4)) >> 12;
 
-    // address generation: DIR = 0 runs down through memory (the EPS's normal direction)
+    if (v.control & CR_STOPMASK) return;
+    // address generation: add FC; past the loop end (the loop start when decrementing) the voice
+    // stops, or the remainder is added to the other end of the loop (bi-directional: turns round)
+    const int64_t fc = v.fc >> 1;
     int64_t ac = acc, st = v.start, en = v.end;
-    if (v.control & CR_DIR) {
-        ac += v.freq;
+    if (!(v.control & CR_DIR)) {
+        ac += fc;
         if (ac >= en) {
             if (v.control & CR_IRQE) v.control |= CR_IRQ;
             if (!(v.control & CR_LPE)) { v.control |= CR_STOP0; ac = en; }
-            else if (v.control & CR_BLE) { ac = en - (ac - en); v.control &= ~CR_DIR; }
+            else if (v.control & CR_BLE) { ac = en - (ac - en); v.control |= CR_DIR; }
             else ac = st + (ac - en);
         }
     } else {
-        ac -= v.freq;
+        ac -= fc;
         if (ac <= st) {
             if (v.control & CR_IRQE) v.control |= CR_IRQ;
             if (!(v.control & CR_LPE)) { v.control |= CR_STOP0; ac = st; }
-            else if (v.control & CR_BLE) { ac = st + (st - ac); v.control |= CR_DIR; }
+            else if (v.control & CR_BLE) { ac = st + (st - ac); v.control &= ~CR_DIR; }
             else ac = en - (st - ac);
         }
     }
@@ -70,9 +81,8 @@ void ES5504::generate_frame(int32_t out[16]) {
     for (int n = 0; n <= m_active && n < 25; n++) {
         Voice &v = m_voice[n];
         generate_voice(v, acc);
-        if ((v.control & CR_IRQ) && (m_irqv & 0x80)) {
+        if ((v.control & CR_IRQ) && (m_irqv & 0x80)) {   // (further requests wait in their CR)
             m_irqv = n & 0x1f;
-            v.control &= ~CR_IRQ;
             if (irq_cb) irq_cb(true);
         }
     }
@@ -84,33 +94,32 @@ void ES5504::write(int reg, uint16_t data, uint16_t mask) {
     auto merge = [&](uint16_t old) { return (uint16_t)((old & ~mask) | (data & mask)); };
     if (reg == 15) { m_page = (uint8_t)merge(m_page) & 0x3f; return; }
     if (reg == 13) { m_active = merge((uint16_t)m_active) & 0x1f; return; }
-    if (reg == 12) { m_adc_latch = merge(m_adc_latch); return; }
+    if (reg == 12) { m_adc = merge(m_adc) & 0xfff8; return; }   // (test mode: the ladder written directly)
     if (reg == 14) return;
     Voice &v = m_voice[m_page & 0x1f];
     if (m_page < 0x20) {
         switch (reg) {
-        case 0: v.control = merge(v.control) & 0x00ff; break;
-        case 1: v.freq = merge((uint16_t)v.freq); break;
+        case 0: v.control = (uint8_t)merge(v.control); break;
+        case 1: v.fc = merge(v.fc) & 0xfffe; break;
         case 2: v.start = ((uint32_t)(merge(v.start >> 16) & 0x1fff) << 16) | (v.start & 0xffff); break;
-        case 3: v.start = (v.start & 0x1fff0000) | merge(v.start & 0xffff); break;
+        case 3: v.start = (v.start & 0x1fff0000) | (merge(v.start & 0xffff) & 0xffe0); break;
         case 4: v.end = ((uint32_t)(merge(v.end >> 16) & 0x1fff) << 16) | (v.end & 0xffff); break;
-        case 5: v.end = (v.end & 0x1fff0000) | merge(v.end & 0xffff); break;
-        case 6: v.vol = merge(v.vol); break;
+        case 5: v.end = (v.end & 0x1fff0000) | (merge(v.end & 0xffff) & 0xffe0); break;
+        case 6: v.k2 = merge(v.k2) & 0xfff0; break;
         case 7: v.k1 = merge(v.k1) & 0xfff0; break;
-        case 8: v.k2 = merge(v.k2) & 0xfff0; break;
-        case 9: v.ca = merge(v.ca); break;
+        case 8: v.vol = merge(v.vol) & 0xfff0; break;
+        case 9: v.ca = (uint8_t)(merge(v.ca) & 0x3f); break;
         case 10: v.accum = ((uint32_t)(merge(v.accum >> 16) & 0x1fff) << 16) | (v.accum & 0xffff); break;
         case 11: v.accum = (v.accum & 0x1fff0000) | merge(v.accum & 0xffff); break;
         }
     } else {
         auto s16 = [&](int32_t old) { return (int32_t)(int16_t)merge((uint16_t)old); };
         switch (reg) {
-        case 0: v.control = merge(v.control) & 0x00ff; break;
         case 1: v.o4n1 = s16(v.o4n1); break;
-        case 2: v.o3n1 = s16(v.o3n1); break;
-        case 3: v.o3n2 = s16(v.o3n2); break;
-        case 4: v.o2n1 = s16(v.o2n1); break;
-        case 5: v.o2n2 = s16(v.o2n2); break;
+        case 2: v.o3n2 = s16(v.o3n2); break;
+        case 3: v.o3n1 = s16(v.o3n1); break;
+        case 4: v.o2n2 = s16(v.o2n2); break;
+        case 5: v.o2n1 = s16(v.o2n1); break;
         case 6: v.o1n1 = s16(v.o1n1); break;
         }
     }
@@ -118,42 +127,51 @@ void ES5504::write(int reg, uint16_t data, uint16_t mask) {
 
 uint16_t ES5504::read(int reg) {
     reg &= 15;
-    if (reg == 15) return m_page;
-    if (reg == 13) return m_active;
-    if (reg == 12) return read_adc ? read_adc() : 0;
+    if (reg == 15) return 0xffc0 | m_page;
+    if (reg == 13) return 0xffe0 | m_active;
+    if (reg == 12) {
+        // a conversion of the A/D input: 13 bits, two's complement, in bits 15-3; bit 2 reads 1
+        if (read_adc) m_adc = (uint16_t)read_adc() & 0xfff8;
+        return m_adc | 0x0004;
+    }
     if (reg == 14) {
-        uint16_t r = m_irqv;
-        if (!(m_irqv & 0x80)) { m_irqv = 0x80; if (irq_cb) irq_cb(false); }
+        uint16_t r = 0xff60 | m_irqv;
+        if (!(m_irqv & 0x80)) {
+            m_voice[m_irqv & 0x1f].control &= ~CR_IRQ;   // reading the vector clears the voice's IRQ bit
+            m_irqv = 0x80;
+            if (irq_cb) irq_cb(false);
+            for (int n = 0; n <= m_active && n < 25; n++)  // a stacked request from another voice
+                if (m_voice[n].control & CR_IRQ) { m_irqv = n; if (irq_cb) irq_cb(true); break; }
+        }
         return r;
     }
     const Voice &v = m_voice[m_page & 0x1f];
     if (m_page < 0x20) {
         switch (reg) {
-        case 0: return v.control | 0xf000;
-        case 1: return (uint16_t)v.freq;
-        case 2: return (v.start >> 16) & 0x1fff;
-        case 3: return v.start & 0xffff;
-        case 4: return (v.end >> 16) & 0x1fff;
-        case 5: return v.end & 0xffff;
-        case 6: return v.vol;
-        case 7: return v.k1;
-        case 8: return v.k2;
-        case 9: return v.ca;
-        case 10: return (v.accum >> 16) & 0x1fff;
+        case 0: return 0xff00 | v.control;
+        case 1: return v.fc | 1;
+        case 2: return 0xe000 | ((v.start >> 16) & 0x1fff);
+        case 3: return (v.start & 0xffe0) | 0x1f;
+        case 4: return 0xe000 | ((v.end >> 16) & 0x1fff);
+        case 5: return (v.end & 0xffe0) | 0x1f;
+        case 6: return v.k2 | 0xf;
+        case 7: return v.k1 | 0xf;
+        case 8: return v.vol | 0xf;
+        case 9: return 0xffc0 | v.ca;
+        case 10: return 0xe000 | ((v.accum >> 16) & 0x1fff);
         case 11: return v.accum & 0xffff;
         }
-        return 0;
+        return 0xffff;
     }
     switch (reg) {
-    case 0: return v.control | 0xf000;
     case 1: return (uint16_t)v.o4n1;
-    case 2: return (uint16_t)v.o3n1;
-    case 3: return (uint16_t)v.o3n2;
-    case 4: return (uint16_t)v.o2n1;
-    case 5: return (uint16_t)v.o2n2;
+    case 2: return (uint16_t)v.o3n2;
+    case 3: return (uint16_t)v.o3n1;
+    case 4: return (uint16_t)v.o2n2;
+    case 5: return (uint16_t)v.o2n1;
     case 6: return (uint16_t)v.o1n1;
     }
-    return 0;
+    return 0xffff;
 }
 
 void ES5504::dump(FILE *f) const {
@@ -161,7 +179,7 @@ void ES5504::dump(FILE *f) const {
     for (int n = 0; n <= m_active && n < 25; n++) {
         const Voice &v = m_voice[n];
         if (v.control & 3) continue;
-        fprintf(f, " v%02d cr=%02x fc=%04x start=%05x end=%05x acc=%05x.%03x vol=%04x k1=%04x k2=%04x ca=%04x\n", n, v.control,
-                v.freq, v.start >> 9, v.end >> 9, v.accum >> 9, v.accum & 511, v.vol, v.k1, v.k2, v.ca);
+        fprintf(f, " v%02d cr=%02x fc=%04x start=%05x end=%05x acc=%05x.%03x vol=%03x k1=%03x k2=%03x ca=%02x\n", n, v.control,
+                v.fc, v.start >> 9, v.end >> 9, v.accum >> 9, v.accum & 511, v.vol >> 4, v.k1 >> 4, v.k2 >> 4, v.ca);
     }
 }
