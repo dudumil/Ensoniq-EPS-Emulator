@@ -210,11 +210,17 @@ void RackUI::button(const Btn &b, bool pressed) {
     float d = pressed ? K * 1.2f : 0;
     fill({ r.x - K, r.y - K, r.w + 2 * K, r.h + 3.5f * K }, 0x060607);            // recess and shadow
     SDL_FRect f{ r.x, r.y + d, r.w, r.h };
-    // Load, Cmd, Edit, Record, Stop, Play and Patch Select have light grey caps on the EPS-16 Plus rack
-    const bool light = b.idx == 26 || b.idx == 6 || b.idx == 5 || b.idx == 3 || b.idx == 23 || b.idx == 29 || b.idx == PATCH_L || b.idx == PATCH_R;
+    // EPS-M caps: light grey Load, Cmd, Edit, Sample and Keybd Range; mid grey Patch Selects, the
+    // instrument buttons, Cancel and Enter; black for the rest (keypad, sequencer, modes, cursor)
+    const bool light = b.idx == 26 || b.idx == 6 || b.idx == 5 || b.idx == 7 || b.idx == 32;
+    const bool mid = b.idx == PATCH_L || b.idx == PATCH_R || b.idx == 33 || b.idx == 35 ||
+                     b.idx == 2 || b.idx == 8 || b.idx == 14 || b.idx == 20 || b.idx == 4 || b.idx == 34 || b.idx == 28 || b.idx == 22;
     if (light) {
         vgrad(f, pressed ? 0x55575b : 0x6e7074, pressed ? 0x444649 : 0x56585c);
         fill({ f.x, f.y, f.w, K * 1.3f }, pressed ? 0x606266 : 0x8a8c90);
+    } else if (mid) {
+        vgrad(f, pressed ? 0x37393c : 0x48494d, pressed ? 0x2a2b2e : 0x36373a);
+        fill({ f.x, f.y, f.w, K * 1.3f }, pressed ? 0x44464a : 0x606266);
     } else {
         vgrad(f, pressed ? 0x1f2022 : 0x313236, pressed ? 0x141516 : 0x1b1c1e);
         fill({ f.x, f.y, f.w, K * 1.3f }, pressed ? 0x2a2b2e : 0x4a4c51);             // lit top edge
@@ -295,7 +301,11 @@ void RackUI::draw(const RackState &s, VfdRenderer &vfd) {
     for (int i = 0; i < 8; i++) {
         int r = p.ind[i] % 3, yl = p.ind[8 + i] % 3;
         bool ron = r == 1 || (r == 2 && led_blink), yon = yl == 1 || (yl == 2 && led_blink);
-        led(PU(270.5f + 27.5f * i), PV(489), 13, 9, yon ? 0xffa020 : 0xff2a1a, ron || yon);
+        // the LED over the button: loaded (red); the yellow one in the button: selected
+        led(PU(270.5f + 27.5f * i), PV(489), 13, 9, 0xff2a1a, ron);
+        static const int trk[8] = { 2, 8, 14, 20, 4, 34, 28, 22 };
+        const bool pr = s.held && s.held[trk[i]];
+        led(PU(270.5f + 27.5f * i), PV(504.5f) + (pr ? 1.2f : 0), 18, 7, 0xffd21e, yon);
     }
     // the EPS-M's rules: one orange line under each section name
     {
@@ -425,7 +435,7 @@ void RackUI::changed_regions(const RackState &a, const RackState &b, std::vector
     // instrument LEDs
     bool leds = memcmp(p.ind, q.ind, 16) != 0;
     if (!leds && blink_flip) for (int i = 0; i < 16 && !leds; i++) leds = q.ind[i] % 3 == 2;
-    if (leds) addp(258, 477, 476, 501);
+    if (leds) addp(258, 477, 476, 521);   // (the LEDs over the instrument buttons and in them)
     // power switch, sliders
     if (a.power_held != b.power_held) addp(31, 416, 65, 474);
     if (a.volume != b.volume) add(VOL_X - 32, VOL_TOP - 30, 64, VOL_BOT - VOL_TOP + 62);
