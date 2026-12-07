@@ -1,0 +1,18 @@
+# build output
+build/
+build-*/
+*.o
+/eps16
+/eps16-cli
+*.exe
+*.wav
+__pycache__/
+# never commit ROMs, OS disks or disk images
+roms/*
+!roms/README.txt
+scsi/*
+!scsi/README.txt
+*.img
+*.iso
+*.bin
+dist/

@@ -1,0 +1,10 @@
+Qty,Refs,Value,Description,Footprint
+19,C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19,100n,"ceramic, one next to each chip",Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+3,C20 C21 C22,10u,electrolytic/tantalum 16 V,Capacitor_THT:CP_Radial_D5.0mm_P2.00mm
+1,J1,J2 plug 2x25,to main board J2 (check gender / pin 1 / odd-even rows),Connector_PinSocket_2.54mm:PinSocket_2x25_P2.54mm_Vertical
+4,R1 R2 R3 R4,22,series resistor,Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal
+2,RN1 RN2,4116R-1-220,8x 22 ohm isolated network (series terminations),Package_DIP:DIP-16_W7.62mm
+1,U1,74ACT244,buffer MA0-7,Package_DIP:DIP-20_W7.62mm_Socket
+1,U2,74ACT244,buffer MA8-10 ~RAS ~CAS0 ~UGWE ~LGWE,Package_DIP:DIP-20_W7.62mm_Socket
+1,U3,74F139,row CAS decoder (74F/74ALS/74LS139),Package_DIP:DIP-16_W7.62mm_Socket
+16,U4 U5 U6 U7 U8 U9 U10 U11 U12 U13 U14 U15 U16 U17 U18 U19,KM44C256-70,256K x 4 DRAM 70 ns or faster (DIP-20),Package_DIP:DIP-20_W7.62mm_Socket

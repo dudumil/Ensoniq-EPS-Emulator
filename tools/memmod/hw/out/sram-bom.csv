@@ -1,0 +1,12 @@
+Qty,Refs,Value,Description,Footprint
+11,C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11,100n,"ceramic, one next to each chip",Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+2,C12 C13,10u,electrolytic/tantalum 16 V,Capacitor_THT:CP_Radial_D5.0mm_P2.00mm
+1,J1,J2 plug 2x25,to main board J2 (check gender / pin 1 / odd-even rows),Connector_PinSocket_2.54mm:PinSocket_2x25_P2.54mm_Vertical
+1,U1,74ACT573,row latch MA0-7 (LE = ~RAS),Package_DIP:DIP-20_W7.62mm_Socket
+1,U2,74ACT573,row latch MA8 (LE = ~RAS),Package_DIP:DIP-20_W7.62mm_Socket
+1,U3,74ACT573,column latch MA0-7 (LE = ~CAS0),Package_DIP:DIP-20_W7.62mm_Socket
+1,U4,74ACT573,column latch MA8 (LE = ~CAS0),Package_DIP:DIP-20_W7.62mm_Socket
+1,U5,74ACT139,chip enable: MA10 with ~RAS,Package_DIP:DIP-16_W7.62mm_Socket
+1,U6,74ACT32,write strobes: ~xGWE OR ~CAS0,Package_DIP:DIP-14_W7.62mm_Socket
+1,U7,74ACT10,output enable: NAND(CAS0,Package_DIP:DIP-14_W7.62mm_Socket
+4,U8 U9 U10 U11,AS6C4008-55PCN,512K x 8 SRAM 55 ns (DIP-32),Package_DIP:DIP-32_W15.24mm_Socket
