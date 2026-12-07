@@ -32,8 +32,8 @@ void asr_instr_hook(unsigned int pc) { if (g_machine->on_instr) g_machine->on_in
 
 Eps16::Eps16() {
     g_machine = this;
-    ram.assign(0x80000, 0);
-    set_wave_mb(2);
+    ram.assign(0x10000, 0);
+    set_wave_mb(1);
     duart.xtal = 5000000.0;           // X1 = 10 MHz / 2 (sequencer timer: 2500 x 2 / 5 MHz = 1 ms)
     duart.ip2_hz = 1250000.0;         // IP2 = OTIS E clock
     duart.baud[0] = duart.baud[1] = 31250.0;   // IP3/IP4 = 500 kHz (/16)
@@ -95,14 +95,14 @@ Eps16::Eps16() {
 }
 
 void Eps16::set_wave_mb(int mb) {
-    wave_words = (uint32_t)mb << 19;
+    (void)mb; wave_words = 0x140000;   // (for now: the internal RAM and a 4X expander, $580000-$7FFFFF)
     wave.assign(wave_words, 0);
 }
 
 bool Eps16::load_rom(const std::string &even, const std::string &odd) {
     FILE *fe = u8fopen(even.c_str(), "rb"), *fo = u8fopen(odd.c_str(), "rb");
     if (!fe || !fo) { if (fe) fclose(fe); if (fo) fclose(fo); return false; }
-    std::vector<uint8_t> e(0x10000), o(0x10000);
+    std::vector<uint8_t> e(0x8000), o(0x8000);
     size_t ne = fread(e.data(), 1, e.size(), fe), no = fread(o.data(), 1, o.size(), fo);
     fclose(fe); fclose(fo);
     if (ne != no || ne == 0) return false;
@@ -111,12 +111,13 @@ bool Eps16::load_rom(const std::string &even, const std::string &odd) {
     return true;
 }
 
-// U28 holds the even (high) bytes and U27 the odd (low) bytes.
+// The "upper" EPROM (U27) holds the even (high) bytes, the "lower" one (U26) the odd bytes.
 bool Eps16::load_rom_dir(const std::string &dir) {
     static const char *pairs[][2] = {
-        { "eps16plus-u28.bin", "eps16plus-u27.bin" },
-        { "u28.bin", "u27.bin" },
+        { "EPSm-2_41-upper.bin", "EPSm-2_41-lower.bin" },
+        { "eps-upper.bin", "eps-lower.bin" },
         { "eps_hi.bin", "eps_lo.bin" },
+        { "u27.bin", "u26.bin" },
     };
     for (auto &p : pairs)
         if (load_rom(dir + "/" + p[0], dir + "/" + p[1])) return true;
@@ -193,7 +194,6 @@ uint32_t Eps16::io_read(uint32_t a, int sz) {
         if (trace_io) fprintf(stderr, "DMAC R %06x = %x pc=%06x\n", a, v, last_pc());
         return v;
     }
-    case 0x260000: v8 = esp.host_r((a >> 1) & 0xff); break;
     case 0x280000: v8 = duart.read((a >> 1) & 15); break;
     case 0x2c0000: v8 = fdc.read((a >> 1) & 3); break;
     case 0x300000:
@@ -230,7 +230,6 @@ void Eps16::io_write(uint32_t a, uint32_t v, int sz) {
     if (sz == 1 && !(a & 1)) return;          // 8-bit devices sit on D7-D0
     uint8_t b = v & 0xff;
     switch (page) {
-    case 0x260000: esp.host_w((a >> 1) & 0xff, b); return;
     case 0x280000: duart.write((a >> 1) & 15, b); return;
     case 0x2c0000: fdc.write((a >> 1) & 3, b); return;
     case 0x300000: if (scsi_fitted) scsi.write((a >> 1) & 1, b); return;
@@ -239,19 +238,11 @@ void Eps16::io_write(uint32_t a, uint32_t v, int sz) {
     if (trace_unknown && unknown_budget > 0) { unknown_budget--; fprintf(stderr, "?? W%d %06x = %x pc=%06x\n", sz * 8, a, v, last_pc()); }
 }
 
-// CPU $600000-$7FFFFF = OTIS bank 1 (BS = 1), $400000-$5FFFFF = bank 0. The standard
-// 1 MB and the 2X expander live in bank 1 (bank 0 is the FB-2 Flash Bank, see read() and
-// write()); returns an index >= wave_words when absent.
-uint32_t Eps16::wave_index(uint32_t a) const {
-    uint32_t w = (a & 0x1fffff) >> 1;
-    if (a >= 0x600000) return w < wave_words ? w : 0xffffffff;
-    return 0xffffffff;
-}
 
 uint32_t Eps16::read(uint32_t a, int sz) {
     a &= 0xffffff;
     if (a < 0x200000 || a >= 0xf80000) {
-        if (boot_overlay && a < 8) {
+        if (boot_overlay && a < 8) {             // the reset vectors
             uint32_t v = 0; for (int i = 0; i < sz; i++) v = (v << 8) | rom[a + i];
             return v;
         }
@@ -267,18 +258,10 @@ uint32_t Eps16::read(uint32_t a, int sz) {
         if (sz == 2) return (rom[o] << 8) | rom[(o + 1) & m];
         return ((uint32_t)rom[o] << 24) | (rom[(o + 1) & m] << 16) | (rom[(o + 2) & m] << 8) | rom[(o + 3) & m];
     }
-    if (a >= 0x400000 && a < 0x800000) {
+    if (a >= WAVE_BASE && a < 0x800000) {
         if (sz == 4) return (read(a, 2) << 16) | read(a + 2, 2);
-        if (a < 0x600000) {
-            if (!wave0.empty()) {              // (the memory mod's RAM)
-                const uint16_t v = wave0[(a & 0x1fffff) >> 1];
-                return sz == 2 ? v : (a & 1) ? (v & 0xff) : (v >> 8);
-            }
-            if (!flash.installed()) return sz == 2 ? 0xffff : 0xff;
-            return sz == 2 ? flash.read16(a & ~1u) : flash.read8(a);
-        }
-        uint32_t w = wave_index(a);
-        uint16_t v = w < wave_words ? wave[w] : 0xffff;
+        const uint32_t w = (a - WAVE_BASE) >> 1;
+        const uint16_t v = w < wave_words ? wave[w] : 0xffff;
         return sz == 2 ? v : (a & 1) ? (v & 0xff) : (v >> 8);
     }
     return io_read(a, sz);
@@ -294,22 +277,9 @@ void Eps16::write(uint32_t a, uint32_t v, int sz) {
         return;
     }
     if (a >= 0xc00000 && a < 0xc40000) return;
-    if (a >= 0x400000 && a < 0x800000) {
+    if (a >= WAVE_BASE && a < 0x800000) {
         if (sz == 4) { write(a, v >> 16, 2); write(a + 2, v & 0xffff, 2); return; }
-        if (a < 0x600000) {                    // the flash chips: UCWE = even byte, LCWE = odd byte
-            if (!wave0.empty()) {              // (the memory mod's RAM: UCWE / LCWE)
-                uint16_t &w = wave0[(a & 0x1fffff) >> 1];
-                if (sz == 2) w = (uint16_t)v;
-                else if (a & 1) w = (w & 0xff00) | (v & 0xff);
-                else w = (uint16_t)((w & 0x00ff) | ((v & 0xff) << 8));
-                return;
-            }
-            if (!flash.installed()) return;
-            if (sz == 2) { flash.write8(a & ~1u, (uint8_t)(v >> 8)); flash.write8(a | 1, (uint8_t)v); }
-            else flash.write8(a, (uint8_t)v);
-            return;
-        }
-        uint32_t w = wave_index(a);
+        const uint32_t w = (a - WAVE_BASE) >> 1;
         if (w >= wave_words) return;
         if (sz == 2) wave[w] = v;
         else if (a & 1) wave[w] = (wave[w] & 0xff00) | (v & 0xff);
@@ -416,7 +386,7 @@ void Eps16::run(int64_t clocks) {
         double frame_clocks = 16.0 * (otis.active_voices() + 1);
         while (otis_acc >= frame_clocks) { otis_acc -= frame_clocks; otis_frame(); }
         // drive status inputs
-        duart.set_ip(0, !fdc.has_disk());   // DSTAT: low = disk in the drive
+        duart.set_ip(0, fdc.has_disk());    // DSTAT: high = disk in the drive (the other way round from the EPS-16 Plus)
         if (fdc.step_count != last_steps) { last_steps = fdc.step_count; if (fdc.has_disk()) dskchg = true; }
         duart.set_ip(1, dskchg);            // /DSKCHG: low after a disk change until the head steps
     }

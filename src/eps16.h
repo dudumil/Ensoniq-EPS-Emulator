@@ -1,19 +1,19 @@
-// Ensoniq EPS-16 Plus (rack): MC68000 @ 10 MHz + ES5700 GLU + ES5701 Super-GLU,
-// ES5505 OTIS, ES5510 ESP, HD68440 DMAC, MC68681 DUART, WD1772 FDC, optional WD33C93 SCSI.
+// Ensoniq EPS (the original 13-bit "EPS Classic", keyboard and EPS-M rack): MC68000 @ 8 MHz,
+// ES5504 DOC II, HD68440 DMAC, MC68681 DUART, WD1772 FDC, a 68HC11 keyboard / KPC processor that
+// relays the front panel (keypad / display board) over DUART channel B.
 //
-// Memory map (from the boot ROM and the main board schematic):
-//   000000-07FFFF  OS DRAM (mirrored at F80000-FFFFFF); boot ROM overlaid at 0 for the reset vectors
-//   200000-20001F  ES5505 OTIS (16-bit, A4-A1 = register)
-//   240000-2400FF  HD68440 DMAC (ch0 = floppy, ch1 = SCSI)
-//   260000-2601FF  ES5510 ESP (odd bytes, A8-A1 = host register)
-//   280000-28001F  MC68681 DUART (odd bytes): A = MIDI, B = front panel
+// Memory map (main board schematic 4010007501, digital section):
+//   000000-007FFF  OS RAM (bottom) - 2 x 62256 static RAM, 64 KB, the other half at FF8000-FFFFFF;
+//                  the boot ROM overlaid at 0 for the reset vectors
+//   200000-20001F  ES5504 DOC II
+//   240000-2400FF  HD68440 DMAC
+//   280000-28001F  MC68681 DUART (odd bytes): A = MIDI, B = keyboard / KPC
 //   2C0000-2C0007  WD1772 FDC (odd bytes)
-//   300000-300003  WD33C93 SCSI (optional), 340000 its DMA data port
-//   600000-7FFFFF  sound memory (1M x 16 max, OTIS bank BS=1)
-//   400000-5FFFFF  OTIS bank 0: the FB-2 Flash Bank (1 MB, mirrored at 500000) when installed
-//   C00000-C1FFFF  boot ROM (2 x 27C512)
-// DUART outputs (pins = inverted OPR): OP0 /DSEL, OP1 SSEL, OP2 SAMPEN, OP3 ESP HALT,
-//   OP4 AN1, OP5 AN2, OP6 AN0, OP7 LINE/MIC.  Inputs: IP0 DSTAT, IP1 /DSKCHG, IP2 E (1.25 MHz).
+//   300000-3BFFFF  external devices 0-2 (the aux expansion connector: SP-2 SCSI ...)
+//   580000-5FFFFF  internal sound RAM (16 x 41256: 256K words; the OS runs from it too)
+//   600000-67FFFF  expansion sound RAM, 256K words (2X expander) - or 600000-7FFFFF, 1M words (4X)
+//   C00000-C0FFFF  OS ROM (2 x 27256)
+//   FF8000-FFFFFF  OS RAM (top)
 #pragma once
 #include <cstdint>
 #include <string>
@@ -37,7 +37,7 @@ public:
     Eps16();
     bool load_rom(const std::string &even, const std::string &odd);
     bool load_rom_dir(const std::string &dir);
-    void set_wave_mb(int mb);              // sound memory: 1, 2 or 4 MB
+    void set_wave_mb(int mb);              // sound memory: 1 = standard (256K words), 2 = 2X expander, 4 = 4X
     void reset();
     void run(int64_t clocks);
     uint64_t cycles() const { return total_cycles; }
@@ -84,7 +84,7 @@ public:
     ES5510  esp;
     Panel   panel;
     Wd33c93 scsi;
-    bool scsi_fitted = true;
+    bool scsi_fitted = false;            // (the SP-2 SCSI interface: not emulated yet)
     FlashBank flash;                       // FB-2 Flash Bank (OTIS bank 0), when installed
     // Memory mod (experimental): 2 MB of RAM on the J2 connector instead of the FB-2, as OTIS bank 0
     // = CPU $400000-$5FFFFF (4 rows of 256K words picked by MA9/MA10 with CAS0, like bank 1). The
@@ -95,11 +95,13 @@ public:
 
     std::vector<uint8_t> rom;
     std::vector<uint8_t> ram;              // OS RAM
-    uint32_t ram_mask = 0x7ffff;
-    std::vector<uint16_t> wave;            // sound memory
+    uint32_t ram_mask = 0xffff;
+    // sound memory, CPU $580000-$7FFFFF as 16-bit words from $580000; wave_words of them are fitted
+    static constexpr uint32_t WAVE_BASE = 0x580000;
+    std::vector<uint16_t> wave;
     uint32_t wave_words = 0;
 
-    double cpu_clock = 10000000.0;
+    double cpu_clock = 8000000.0;
     double otis_clock = 10000000.0;
     int esp_out_port = 1;                  // ESP serial output feeding the main DAC
     uint8_t op_pins = 0xff;                // DUART output pins
@@ -113,6 +115,7 @@ public:
     uint32_t read16(uint32_t a) {
         a &= 0xffffff;
         if ((a < 0x200000 || a >= 0xf80000) && !boot_overlay) { const uint32_t o = a & ram_mask; return (ram[o] << 8) | ram[(o + 1) & ram_mask]; }
+        if (a >= WAVE_BASE && a < 0x800000) { const uint32_t w = (a - WAVE_BASE) >> 1; return w < wave_words ? wave[w] : 0xffff; }
         return read(a, 2);
     }
     uint32_t read32(uint32_t a) {
@@ -121,6 +124,7 @@ public:
             const uint32_t o = a & ram_mask;
             return ((uint32_t)ram[o] << 24) | (ram[(o + 1) & ram_mask] << 16) | (ram[(o + 2) & ram_mask] << 8) | ram[(o + 3) & ram_mask];
         }
+        if (a >= WAVE_BASE && a + 2 < 0x800000) { const uint32_t w = (a - WAVE_BASE) >> 1; return w + 1 < wave_words ? ((uint32_t)wave[w] << 16) | wave[w + 1] : 0xffffffff; }
         return read(a, 4);
     }
     void seed_pot_filter(uint16_t v);
@@ -146,7 +150,6 @@ private:
     bool dskchg = false;                   // /DSKCHG pin state (true = high = no change)
     unsigned last_steps = 0;
     uint32_t io_read(uint32_t a, int sz);
-    uint32_t wave_index(uint32_t a) const;
     void io_write(uint32_t a, uint32_t v, int sz);
 };
 
