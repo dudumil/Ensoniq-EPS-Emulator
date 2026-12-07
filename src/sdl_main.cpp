@@ -6,6 +6,7 @@
 #include "rack_ui.h"
 #include "efe_disk.h"
 #include "ui_text.h"
+#include "oex_title.h"
 #include "native_menu.h"
 #include "win/eps16_icon64.h"
 #include "audio_io.h"
@@ -2155,7 +2156,20 @@ int main(int argc, char **argv) {
             ui.draw(UiText::SMALL, "Voices set to outputs 1-8 (separate outs) come out here only:", oxp(60), oyp(230), 0x8e9094, 0, 0);
             ui.draw(UiText::SMALL, "Off = silent, as on an EPS without the OEX-8; Main = mixed into the main outputs.", oxp(60), oyp(230) + 16, 0x8e9094, 0, 0);
             line(30, 428, 1420, 428);
-            ui.draw(UiText::TITLE, "Output Expander", oxp(1420), oyp(452), INK, 0, 2);
+            {   // "Output Expander" in the box's own face (Microgramma Extended Bold), right aligned
+                static SDL_Texture *ttex = nullptr;
+                if (!ttex) {
+                    ttex = SDL_CreateTexture(R, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, OEX_TITLE_W, OEX_TITLE_H);
+                    std::vector<uint32_t> px(OEX_TITLE_W * OEX_TITLE_H);
+                    for (size_t i = 0; i < px.size(); i++) px[i] = ((uint32_t)OEX_TITLE_ALPHA[i] << 24) | INK;
+                    SDL_UpdateTexture(ttex, nullptr, px.data(), OEX_TITLE_W * 4);
+                    SDL_SetTextureBlendMode(ttex, SDL_BLENDMODE_BLEND);
+                    SDL_SetTextureScaleMode(ttex, SDL_ScaleModeLinear);
+                }
+                const float th = 34 * XS * 1.0f, tw = th * OEX_TITLE_W / OEX_TITLE_H;
+                SDL_FRect d{ oxp(1420) - tw, oyp(462), tw, th };
+                SDL_RenderCopyF(R, ttex, nullptr, &d);
+            }
             line(860, 522, 1420, 522); line(860, 536, 1420, 536);
             // the user's own pictures for the box (faceplate/oex.png), if there are any
             oex_face.draw(R, SDL_Rect{ XX, XY, XW, XH });
