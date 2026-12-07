@@ -252,7 +252,7 @@ int RackUI::button_at(int x, int y) const {
 RackUI::Area RackUI::area_at(int x, int y) const {
     auto in = [&](SDL_FRect r) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; };
     if (in(prect(33, 418, 63, 472))) return POWER;
-    if (in(prect(708, 357, 735, 404.5f))) return EJECT;
+    if (in(prect(723, 360, 734, 405))) return EJECT;
     if (in(prect(681.5f, 352.5f, 737.5f, 540))) return DRIVE;
     return NONE;
 }
@@ -341,32 +341,36 @@ void RackUI::draw(const RackState &s, VfdRenderer &vfd) {
     // ---- data entry slider
     slider_knob(DATA_X, DATA_TOP, DATA_BOT, s.data);
 
-    // ---- floppy drive (mounted vertically), as on the EPS-M: a black bezel, the slot on the left,
-    //      the eject button at the top right over the door, a small window for the LED
+    // ---- floppy drive (mounted vertically), as on the EPS: a black bezel with a wide recess at the
+    //      top, the narrow slot running down from it to a flared notch at the bottom, the tall eject
+    //      button beside the recess and a small framed window for the LED under it
     {
-        fill(prect(680.5f, 351.5f, 738.5f, 541), 0x1d1e21);                 // bezel edge
-        vgrad(prect(681.5f, 352.5f, 737.5f, 540), 0x111214, 0x0c0d0e);       // bezel
-        // the slot: a deep recess, flared at the bottom
-        fill(prect(685, 357, 708, 534), 0x1a1b1e);
-        vgrad(prect(686, 358, 707, 533), 0x060607, 0x09090a);
-        fill(prect(688.5f, 360, 704.5f, 528.5f), 0x020202);                 // the opening
-        fill(prect(689.5f, 528.5f, 702.5f, 532.5f), 0x2e2f33);              // (the notch under it)
-        if (s.disk) {   // the edge of the disk, sticking out of the slot (a blue disk, its label side)
-            vgrad(prect(690, 361, 702.5f, 527.5f), 0x3f8ade, 0x2b66b4);
-            vgrad(prect(690, 361, 702.5f, 369), 0x2f6fc4, 0x3f8ade);
-            fill(prect(690, 383, 694.5f, 506), 0xc9ccd2);                   // the label's edge
-            fill(prect(701.8f, 361, 702.5f, 527.5f), 0x1d4b86);
+        fill(prect(680.5f, 351.5f, 738.5f, 541), 0x18191c);                 // bezel edge
+        vgrad(prect(681.3f, 352.3f, 737.7f, 540.2f), 0x161719, 0x111214);   // bezel (textured black plastic)
+        // the recess at the top
+        fill(prect(685.6f, 356.8f, 723.8f, 405.2f), 0x232427);
+        vgrad(prect(686.2f, 357.4f, 723.2f, 404.6f), 0x050506, 0x0b0b0c);
+        vgrad(prect(692.7f, 358.5f, 708.1f, 404.6f), 0x1b1c1f, 0x141517);   // (the door flap over the slot)
+        // the slot
+        fill(prect(692.2f, 404.6f, 708.6f, 536.5f), 0x222326);
+        vgrad(prect(692.8f, 404.6f, 708.0f, 536.0f), 0x0a0a0b, 0x0d0d0e);
+        fill(prect(694.4f, 404.6f, 706.6f, 529.6f), 0x030303);              // the opening
+        fill(prect(694.4f, 529.6f, 706.6f, 535.6f), 0x2a2b2f);              // the flared notch at the bottom
+        fill(prect(694.4f, 529.6f, 706.6f, 530.3f), 0x3a3b40);
+        if (s.disk) {   // the edge of the disk in the slot
+            vgrad(prect(696.0f, 404.6f, 705.0f, 528.5f), 0x3f8ade, 0x2b66b4);
+            fill(prect(696.0f, 420, 698.6f, 512), 0xc9ccd2);                // the label's edge
+            fill(prect(704.4f, 404.6f, 705.0f, 528.5f), 0x1d4b86);
         }
-        // eject button
-        fill(prect(708, 357, 735, 404.5f), 0x050506);
-        vgrad(prect(709, 358, 734, 403.5f), 0x26272b, 0x161719);
-        fill(prect(709, 358, 734, 359), 0x3a3b40);
-        // the door under it, and the LED window
-        vgrad(prect(708, 406, 735, 534), 0x141517, 0x0f1011);
-        fill(prect(708, 405.2f, 735, 406), 0x2a2b2f);
-        fill(prect(727.8f, 411.5f, 733.5f, 427), 0x262729);
-        fill(prect(728.5f, 412.3f, 732.8f, 426.2f), 0x060606);
-        led(PU(730.65f), PV(419.25f), 7, 26, 0xffa020, s.drive_busy);
+        // eject button: tall and narrow, rounded at the top
+        fill(prect(723.0f, 360.2f, 733.6f, 405.0f), 0x050506);
+        vgrad(prect(723.6f, 361.6f, 733.0f, 404.4f), 0x2a2b2f, 0x18191b);
+        fill(prect(724.4f, 360.8f, 732.2f, 361.6f), 0x2a2b2f);
+        fill(prect(723.6f, 362.0f, 724.4f, 404.4f), 0x3c3d42);              // lit left edge
+        // the LED window, with a light frame
+        fill(prect(725.9f, 414.8f, 730.2f, 426.4f), 0x7a7c80);
+        fill(prect(726.6f, 415.5f, 729.5f, 425.7f), 0x0a0a0a);
+        led(PU(728.05f), PV(420.6f), 5, 22, 0xffa020, s.drive_busy);
     }
 
     // (no SCSI activity LED on the EPS-M front panel)
