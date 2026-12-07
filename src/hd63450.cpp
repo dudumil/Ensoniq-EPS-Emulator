@@ -117,6 +117,10 @@ int Hd63450::run(int budget) {
             int size = (c.ocr >> 4) & 3;    // 0 byte, 1 word, 2 long
             int n = size == 0 ? 1 : size == 1 ? 2 : 4;
             bool dev_to_mem = (c.ocr & 0x80) != 0;
+            if (size == 1 && (c.dcr & 0x08) && mem_r16 && mem_w16) {   // 16-bit port, word
+                if (dev_to_mem) mem_w16(c.mar, mem_r16(c.dar));
+                else mem_w16(c.dar, mem_r16(c.mar));
+            } else
             for (int i = 0; i < n; i++) {
                 if (dev_to_mem) mem_w8(c.mar + i, mem_r8(c.dar + (size ? i * 2 : 0)));
                 else mem_w8(c.dar + (size ? i * 2 : 0), mem_r8(c.mar + i));

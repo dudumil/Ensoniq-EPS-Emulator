@@ -24,12 +24,12 @@
 class DacOut {
 public:
     enum Model { IDEAL = 0, TDA1541A = 1 };
-    static const int CH = 8;            // main L/R, then the three expander buses (L/R each)
+    static const int CH = 10;           // main L/R, then the OEX-8's eight outputs
 
     void set_model(Model m) { if (m != model) { model = m; kernel_rate_in = 0; } }
     Model get_model() const { return model; }
     // one frame from the machine: x[0..7] with 1.0 = 16-bit full scale; `aux` = also make the
-    // expander channels. Output frames go to main (L/R) and aux (6 channels) at out_rate.
+    // expander channels. Output frames go to main (L/R) and aux (8 channels) at out_rate.
     void push(const float *x, bool aux, double in_rate, double out_rate, std::vector<float> &main, std::vector<float> &aux_out);
     void reset();
 

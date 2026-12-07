@@ -68,7 +68,10 @@ public:
     bool aux_to_main[3] = { true, true, true };
     std::vector<float> audio_aux;          // 6 channels when an output is taken out of the mix
     DacOut dac;                            // the TDA1541A converters, and the step to out_rate
-    bool aux_separate() const { return !aux_to_main[0] || !aux_to_main[1] || !aux_to_main[2]; }
+    // OEX-8 outputs 1-8 (DOC II output channels 8-15): 0 = off (as without the expander), 1 = mixed
+    // into the main outputs, 2 = an output of its own (audio_aux: 8 channels per frame)
+    uint8_t oex_route[8] = {};
+    bool aux_separate() const { for (uint8_t r : oex_route) if (r == 2) return true; return false; }
     bool fx_enabled = true;
     bool aux1_mix = true;                  // AUX 1 bus (OTIS channel 1) mixed dry into the main outputs
     bool bus_to_main[2] = { true, true };  // BUS 2 / BUS 3 reach the ESP (main mix); off = OEX-6 outputs only
@@ -106,9 +109,9 @@ public:
     int esp_out_port = 1;                  // ESP serial output feeding the main DAC
     uint8_t op_pins = 0xff;                // DUART output pins
     // analog mux inputs (AN2-AN0): values 0..1023
-    // (4051 inputs: Y0 pitch wheel, Y1 patch select buttons, Y2 mod wheel, Y3 volume, Y4 the sampling
-    // input, Y5 the data entry slider, Y7 the CV pedal)
-    enum { AN_PITCH = 0, AN_PATCH = 1, AN_MOD = 2, AN_VOLUME = 3, AN_SAMPLE = 4, AN_DATA = 5, AN_REF = 6, AN_PEDAL = 7 };
+    // (4051 inputs: Y0 pitch wheel, Y1 patch select buttons, Y2 mod wheel, Y3 volume, Y5 the data entry
+    // slider, Y6 the sampling input (selected while the OS samples), Y7 the CV pedal)
+    enum { AN_PITCH = 0, AN_PATCH = 1, AN_MOD = 2, AN_VOLUME = 3, AN_REF = 4, AN_DATA = 5, AN_SAMPLE = 6, AN_PEDAL = 7 };
     uint16_t analog[8] = { 512, 0, 0, 1023, 512, 627, 512, 1023 };
 
     bool trace_io = false, trace_unknown = true;
@@ -134,7 +137,9 @@ public:
 
 private:
     uint64_t total_cycles = 0;
-    uint64_t disk_clock = 0;           // last time the floppy / SCSI / FB-2 was used (disk_busy)
+    uint64_t disk_clock = 0;
+    int samp_req = 0;                      // sampling: DMA requests from the DUART timer (SREQ)
+    uint64_t in_clock = 0;                 // machine time of the last reading of the sampling input           // last time the floppy / SCSI / FB-2 was used (disk_busy)
     uint32_t disk_act = 0;
     double doc_acc = 0, duart_acc = 0;
     bool boot_overlay = true;

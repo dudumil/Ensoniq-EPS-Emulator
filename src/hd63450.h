@@ -20,6 +20,9 @@ public:
 
     std::function<uint8_t(uint32_t)>       mem_r8;
     std::function<void(uint32_t, uint8_t)> mem_w8;
+    // (word transfers with a 16-bit device port, DCR DPS = 1: one 16-bit access on each side)
+    std::function<uint16_t(uint32_t)>       mem_r16;
+    std::function<void(uint32_t, uint16_t)> mem_w16;
     std::function<void(bool)> irq_cb;
     int  irq_vector() const;            // vector for the pending interrupt (or -1)
     bool irq() const { return irq_state; }

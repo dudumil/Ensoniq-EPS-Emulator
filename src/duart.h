@@ -21,6 +21,8 @@ public:
     std::function<void(int, uint8_t)> tx;   // byte transmitted on channel
     std::function<void(bool)>         irq;
     std::function<void(uint8_t)>      op_changed;  // output pins (active-low register inverted)
+    std::function<void(bool)>         ct_out;      // the counter/timer output changed (timer mode)
+    uint8_t output_config() const { return opcr; } // OPCR: OPCR[3:2] = 01 puts the C/T output on OP3
 
     double xtal = 4000000;
     double ip2_hz = 0;                        // external counter clock on IP2 (0 = not connected)

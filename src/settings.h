@@ -11,7 +11,8 @@ struct Settings {
     unsigned buffer = 256;
     int in_left = 0, in_right = 0;     // input channel (0-based) of the sampler (mono: in_right = in_left)
     int main_pair = 0;                 // output pair for the main outputs (0 = outs 1-2)
-    int aux_pair[3] = { -1, -1, -1 };  // AUX1, BUS2, BUS3 output pair; -1 = none (AUX1: mixed into main), -2 = AUX1 off
+    int aux_pair[3] = { -1, -1, -1 };  // (EPS-16 Plus OEX-6: not used here)
+    int oex_out[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };   // OEX-8 outputs: device channel (0-based), -1 = off, -2 = mixed into main
     // MIDI (port names, "" = none)
     std::string midi_in, midi_out;
     bool midi_in_set = false;          // false: use the first input port, like earlier versions

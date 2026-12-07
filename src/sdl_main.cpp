@@ -235,7 +235,7 @@ static MidiView midi_view;
 // Single producer (emulation thread) / single consumer (audio callback). One frame = 8 floats:
 // main L/R, AUX1 L/R, AUX2 L/R, AUX3 L/R.
 struct AudioRing {
-    static constexpr int CH = 8;
+    static constexpr int CH = 10;      // main L/R, the OEX-8's eight outputs
     explicit AudioRing(size_t frames) : buf(frames * CH), cap(frames) {}
     size_t size() const { return w.load(std::memory_order_acquire) - r.load(std::memory_order_acquire); }
     bool push(const float *f) {
@@ -839,8 +839,8 @@ int main(int argc, char **argv) {
     // machine's own pace, as with the arrows (Eps16::disk_busy)
     std::atomic<bool> ctl_in_hand{false};
     std::atomic<uint32_t> ctl_touch_t{0};
-    std::atomic<int> route_main{0}, route_aux[3], in_rel_l{0}, in_rel_r{1};
-    for (auto &a : route_aux) a = -1;
+    std::atomic<int> route_main{0}, route_oex[8], in_rel_l{0}, in_rel_r{1};   // (route_oex: device channel or -1)
+    for (auto &a : route_oex) a = -1;
     AudioIO aio;
     std::string audio_status;
     const int64_t slice = 16000;                    // 1 ms of CPU time
@@ -851,7 +851,7 @@ int main(int argc, char **argv) {
     auto render = [&](float *out, int ch, int frames) {
         std::fill(out, out + (size_t)ch * frames, 0.0f);
         const int mp = route_main * 2;
-        int ap[3]; for (int a = 0; a < 3; a++) ap[a] = route_aux[a] >= 0 ? route_aux[a] * 2 : -1;
+        int ap[8]; for (int a = 0; a < 8; a++) ap[a] = route_oex[a];
         float fr[AudioRing::CH];
         // when the ring runs dry the last frame fades out (~2 ms), and the sound fades back in: no clicks
         static float last[AudioRing::CH] = {}, g = 1.0f;
@@ -867,7 +867,7 @@ int main(int argc, char **argv) {
             float *o = out + (size_t)f * ch;
             auto add = [&](int c, float v) { if (c >= 0 && c < ch) o[c] += v; };
             add(mp, fr[0]); add(mp + 1, fr[1]);
-            for (int a = 0; a < 3; a++) if (ap[a] >= 0) { add(ap[a], fr[2 + a * 2]); add(ap[a] + 1, fr[3 + a * 2]); }
+            for (int a = 0; a < 8; a++) if (ap[a] >= 0) add(ap[a], fr[2 + a]);
         }
     };
     auto capture = [&](const float *in, int ch, int frames) {
@@ -922,11 +922,11 @@ int main(int argc, char **argv) {
         if (dbg_wav) dbg_out.insert(dbg_out.end(), m.audio.begin(), m.audio.end());
         if (audio_active && !fast) {                    // (at full speed the sound is dropped)
             size_t n = m.audio.size() / 2;
-            bool sep = m.audio_aux.size() >= n * 6;
+            bool sep = m.audio_aux.size() >= n * 8;
             float fr[AudioRing::CH] = {};
             for (size_t i = 0; i < n; i++) {
                 fr[0] = m.audio[i * 2]; fr[1] = m.audio[i * 2 + 1];
-                for (int c = 0; c < 6; c++) fr[2 + c] = sep ? m.audio_aux[i * 6 + c] : 0.0f;
+                for (int c = 0; c < 8; c++) fr[2 + c] = sep ? m.audio_aux[i * 8 + c] : 0.0f;
                 if (!ring.push(fr)) break;
             }
         }
@@ -972,7 +972,7 @@ int main(int argc, char **argv) {
         for (auto &d : devs) if (d.name == cfg.audio_out || (cfg.audio_out.empty() && d.default_out)) { outs = d.outputs; break; }
         if (cfg.audio_api == "sdl") outs = 2;
         int need = cfg.main_pair * 2 + 2;
-        for (int a = 0; a < 3; a++) if (cfg.aux_pair[a] >= 0) need = std::max(need, cfg.aux_pair[a] * 2 + 2);
+        for (int a = 0; a < 8; a++) if (cfg.oex_out[a] >= 0) need = std::max(need, cfg.oex_out[a] + 1);
         AudioSetup s;
         s.api = cfg.audio_api; s.out_dev = cfg.audio_out; s.in_dev = cfg.audio_in;
         s.rate = cfg.rate; s.buffer = cfg.buffer;
@@ -989,15 +989,13 @@ int main(int argc, char **argv) {
         int och = ok ? aio.out_channels() : 2;
         int mp = cfg.main_pair * 2 + 1 < och ? cfg.main_pair : 0;
         route_main = mp;
-        for (int a = 0; a < 3; a++) {
-            int p = cfg.aux_pair[a];
-            bool sep = p >= 0 && p != mp && p * 2 + 1 < och;
-            m.aux_to_main[a] = !sep;
-            route_aux[a] = sep ? p : -1;
-            // the effect programs never read the AUX 1 bus: on an EPS without the OEX-6 it is
-            // silent. Here it is mixed dry into the main outputs unless it has outputs of its
-            // own or is switched off (also when the device lacks the outputs it was given).
-            if (a == 0) m.aux1_mix = !sep && p != -2;
+        // OEX-8 outputs: an output of their own (not one of the main pair's, and one the device has),
+        // mixed into the main outputs, or off as on an EPS without the expander
+        for (int a = 0; a < 8; a++) {
+            const int c = cfg.oex_out[a];
+            const bool sep = c >= 0 && c < och && c != mp * 2 && c != mp * 2 + 1;
+            route_oex[a] = sep ? c : -1;
+            m.oex_route[a] = sep ? 2 : c == -2 ? 1 : 0;
         }
         in_rel_l = cfg.in_left - s.in_first; in_rel_r = (int)in_rel_l;   // the EPS has one (mono) input
         if (aio.in_channels() == 2 && cfg.audio_api == "sdl") { in_rel_l = 0; in_rel_r = 0; }
@@ -1030,7 +1028,7 @@ int main(int argc, char **argv) {
     std::vector<std::string> midi_ins, midi_outs;
     NativeMenu nmenu;
     std::string opt_msg, scsi_note;
-    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_AUX1, O_AUX2, O_AUX3, O_IN, O_INL, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DAC, O_FLASH, O_FAST, O_N };
+    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DAC, O_FLASH, O_FAST, O_N };
     static const unsigned BUFS[] = { 32, 64, 128, 256, 512, 1024, 2048 };
     auto out_dev_info = [&](const Settings &st) -> AudioDevice {
         for (auto &d : devices_of(st.audio_api)) if (d.outputs > 0 && (d.name == st.audio_out || (st.audio_out.empty() && d.default_out))) return d;
@@ -1158,17 +1156,14 @@ int main(int argc, char **argv) {
         r[O_MAIN].label = "Main outputs";
         for (int p = 0; p < pairs; p++) r[O_MAIN].items.push_back("outputs " + std::to_string(p * 2 + 1) + "-" + std::to_string(p * 2 + 2));
         r[O_MAIN].sel = std::min(edit.main_pair, pairs - 1);
-        for (int a = 0; a < 3; a++) {
-            OptRow &x = r[O_AUX1 + a];
-            // OEX-6 outputs: AUX 1, BUS 2, BUS 3 (BUS 2/3 are the internal effect buses)
-            x.label = a == 0 ? "OEX-6 AUX 1" : "OEX-6 BUS " + std::to_string(a + 1);
-            int first = 0;
-            if (a == 0) { x.items.push_back("mixed into Main (dry)"); x.items.push_back("off"); first = 2; }
-            else { x.items.push_back("off"); first = 1; }
-            for (int p = 0; p < pairs; p++) x.items.push_back("outputs " + std::to_string(p * 2 + 1) + "-" + std::to_string(p * 2 + 2));
-            int ap = edit.aux_pair[a];
-            if (ap >= 0 && ap < pairs) x.sel = first + ap;
-            else x.sel = (a == 0 && ap == -2) ? 1 : 0;
+        const int nouts = edit.audio_api == "sdl" ? 2 : std::max(2, od.outputs);
+        for (int a = 0; a < 8; a++) {               // OEX-8 outputs 1-8 (mono)
+            OptRow &x = r[O_OX1 + a];
+            x.label = "OEX-8 output " + std::to_string(a + 1);
+            x.items.push_back("off"); x.items.push_back("mixed into Main");
+            for (int c = 0; c < nouts; c++) x.items.push_back("output " + std::to_string(c + 1));
+            const int v = edit.oex_out[a];
+            x.sel = v == -2 ? 1 : v >= 0 && v < nouts ? 2 + v : 0;
         }
         r[O_IN].label = "Input device";
         r[O_IN].items.push_back("(none)");
@@ -1229,13 +1224,13 @@ int main(int argc, char **argv) {
         const std::string &v = x.items.empty() ? std::string() : x.items[x.sel];
         switch (row) {
         case O_API: edit.audio_api = apis[x.sel].id; edit.audio_out.clear(); edit.audio_in.clear(); edit.rate = 0;
-                    edit.main_pair = 0; for (auto &p : edit.aux_pair) p = -1; edit.in_left = edit.in_right = 0; break;
+                    edit.main_pair = 0; for (auto &p : edit.oex_out) p = p == -2 ? -2 : -1; edit.in_left = edit.in_right = 0; break;
         case O_OUT: edit.audio_out = x.sel == 0 ? "" : v; edit.rate = 0; break;
         case O_RATE: edit.rate = x.sel == 0 ? 0 : (unsigned)atoi(v.c_str()); break;
         case O_BUF: edit.buffer = BUFS[x.sel]; break;
         case O_MAIN: edit.main_pair = x.sel; break;
-        case O_AUX1: edit.aux_pair[0] = x.sel == 0 ? -1 : x.sel == 1 ? -2 : x.sel - 2; break;
-        case O_AUX2: case O_AUX3: edit.aux_pair[row - O_AUX1] = x.sel - 1; break;
+        case O_OX1: case O_OX2: case O_OX3: case O_OX4: case O_OX5: case O_OX6: case O_OX7: case O_OX8:
+            edit.oex_out[row - O_OX1] = x.sel == 0 ? -1 : x.sel == 1 ? -2 : x.sel - 2; break;
         case O_IN: edit.audio_in = x.sel == 0 ? "" : x.sel == 1 ? "*" : v; edit.in_left = edit.in_right = 0; break;
         case O_INL: edit.in_left = edit.in_right = x.sel; break;
         case O_MIDIMAP: edit.midi_remap = x.sel == 0; break;
@@ -1272,9 +1267,9 @@ int main(int argc, char **argv) {
         opts_open = true;
         drop_row = -1;
         oex_mode = false;
-        if ((opt_cur >= O_AUX1 && opt_cur <= O_AUX3) || (opt_cur >= O_SCSI && opt_cur <= O_NEWMAKE)) opt_cur = O_API;   // (rows of the OEX and SCSI pages)
+        if ((opt_cur >= O_OX1 && opt_cur <= O_OX8) || (opt_cur >= O_SCSI && opt_cur <= O_NEWMAKE)) opt_cur = O_API;   // (rows of the OEX and SCSI pages)
     };
-    auto open_oex = [&]() { open_options(); oex_mode = true; opt_cur = O_AUX1; };
+    auto open_oex = [&]() { open_options(); oex_mode = true; opt_cur = O_OX1; };
     auto apply_options = [&]() {           // call with mmx NOT held
         bool scsi_changed = edit.scsi_dir != cfg.scsi_dir;
         bool boot_changed = edit.boot_scsi != cfg.boot_scsi;
@@ -1337,12 +1332,13 @@ int main(int argc, char **argv) {
     const float XS = XW / 1450.0f;
     auto oxp = [&](float u) { return XX + u * XS; };
     auto oyp = [&](float v) { return XY + v * XS; };
-    const float OEX_CX[3] = { 555, 908, 1259 };            // centres of the AUX 1 / BUS 2 / BUS 3 groups
+    // OEX-8 page: the eight outputs along the top of the box, the input at the right
+    auto oex_cx = [](int o) { return 160.0f + 136.0f * o; };   // centre of output o (photo units)
     auto field_rect = [&](int row) -> SDL_Rect {
         if (oex_mode) {
-            if (row < O_AUX1 || row > O_AUX3) return SDL_Rect{ 0, 0, 0, 0 };
-            const float cx = OEX_CX[row - O_AUX1];
-            return SDL_Rect{ (int)oxp(cx - 112), (int)oyp(108), (int)(224 * XS), 22 };
+            if (row < O_OX1 || row > O_OX8) return SDL_Rect{ 0, 0, 0, 0 };
+            const float cx = oex_cx(row - O_OX1);
+            return SDL_Rect{ (int)oxp(cx - 62), (int)oyp(122), (int)(124 * XS), 22 };
         }
         for (const Sect &sc : sects)
             for (size_t i = 0; i < sc.rows.size(); i++)
@@ -1627,8 +1623,8 @@ int main(int argc, char **argv) {
                             }
                         } else {
                             if (kc == SDLK_ESCAPE || kc == SDLK_F10) opts_open = false;
-                            else if (oex_mode && kc == SDLK_UP) opt_cur = O_AUX1 + (opt_cur - O_AUX1 + 2) % 3;
-                            else if (oex_mode && (kc == SDLK_DOWN || kc == SDLK_TAB)) opt_cur = O_AUX1 + (opt_cur - O_AUX1 + 1) % 3;
+                            else if (oex_mode && (kc == SDLK_UP || kc == SDLK_LEFT && (e.key.keysym.mod & KMOD_SHIFT))) opt_cur = O_OX1 + (opt_cur - O_OX1 + 7) % 8;
+                            else if (oex_mode && (kc == SDLK_DOWN || kc == SDLK_TAB)) opt_cur = O_OX1 + (opt_cur - O_OX1 + 1) % 8;
                             else if (kc == SDLK_UP) opt_cur = ORDER[(order_pos(opt_cur) + N_ORDER - 1) % N_ORDER];
                             else if (kc == SDLK_DOWN || kc == SDLK_TAB) opt_cur = ORDER[(order_pos(opt_cur) + 1) % N_ORDER];
                             else if (kc == SDLK_LEFT) change(opt_cur, -1);
@@ -1656,7 +1652,7 @@ int main(int argc, char **argv) {
                         if (oex_mode) {           // OEX page: a field, or outside the box = close
                             SDL_Rect box{ XX, XY, XW, XH };
                             if (!inside(box, x, y)) { opts_open = false; continue; }
-                            for (int row = O_AUX1; row <= O_AUX3; row++)
+                            for (int row = O_OX1; row <= O_OX8; row++)
                                 if (inside(field_rect(row), x, y)) { opt_cur = row; open_drop(row); break; }
                             continue;
                         }
@@ -2096,8 +2092,7 @@ int main(int argc, char **argv) {
             SDL_SetRenderDrawColor(R, 0, 0, 0, 165); SDL_Rect all{0, 0, W, H_cur}; SDL_RenderFillRect(R, &all);
             SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
             if (oex_mode) {
-            // ---- the OEX-6: black box, light grey legends, the signal diagram printed on it, and
-            //      the AUX 1 / BUS 2 / BUS 3 outputs chosen under their legends
+            // ---- the Output Expander's box (OEX-8)
             const uint32_t INK = 0xc9cacc;
             auto line = [&](float x0, float y0, float x1, float y1) {     // a printed line (photo units), 1.5 px wide
                 const float ax = oxp(x0), ay = oyp(y0), bx = oxp(x1), by = oyp(y1);
@@ -2127,116 +2122,41 @@ int main(int argc, char **argv) {
             }
             fill(XX, XY, XW, 2, 0x3c3d41); fill(XX, XY, 1, XH, 0x2a2b2e); fill(XX + XW - 1, XY, 1, XH, 0x0c0c0d);
             vgrad(XX, XY + XH, XW, 9, 0x0e0e10, 0x040405);         // the front edge of the box
-            // INPUT, and what feeds it: the main unit's outputs
-            txt(UiText::SMALL, "Input", 242, 46);
-            {
-                std::string dev = edit.audio_out.empty() ? std::string("Default output device") : edit.audio_out;
-                ui.draw(UiText::SMALL, ui.fit(UiText::SMALL, dev, 330 * XS), oxp(242), oyp(92), 0x8e9094, 0, 1);
-                int mp = edit.main_pair;
-                std::string mains = "Main: outputs " + std::to_string(mp * 2 + 1) + "-" + std::to_string(mp * 2 + 2);
-                ui.draw(UiText::SMALL, mains, oxp(242), oyp(92) + 14, 0x8e9094, 0, 1);
-            }
-            // AUX 1 / BUS 2 / BUS 3: Left / Right over a rule, the name under it, the output pair
-            static const char *const XN[3] = { "Aux 1", "Bus 2", "Bus 3" };
-            for (int a = 0; a < 3; a++) {
-                const float cx = OEX_CX[a];
-                txt(UiText::SMALL, "Left", cx - 67, 46);
-                txt(UiText::SMALL, "Right", cx + 70, 46);
-                line(cx - 95, 63, cx + 95, 63);
-                txt(UiText::BODY, XN[a], cx, 70);
-                const int row = O_AUX1 + a;
+            // ---- the OEX-8 (the same box as the OEX-6): OUTPUT 1-8 along the top, each on a tick of a
+            //      rail, INPUT at the right; "Output Expander" over two rules at the bottom right
+            for (int o = 0; o < 8; o++) {
+                const float cx = oex_cx(o);
+                txt(UiText::BODY, std::to_string(o + 1).c_str(), cx, 26);
+                line(cx, 56, cx, 72);
+                const int row = O_OX1 + o;
                 SDL_Rect f = field_rect(row);
                 const bool focus = opt_cur == row;
                 fill(f.x - 2, f.y - 2, f.w + 4, f.h + 4, focus ? PURPLE : 0x2b2c2f);
                 fill(f.x, f.y, f.w, f.h, 0x040506);
-                const std::string &v = rows[row].items.empty() ? std::string() : rows[row].items[rows[row].sel];
-                ui.draw(UiText::SMALL, ui.fit(UiText::SMALL, v, f.w - 26.0f), f.x + 7.0f, f.y + 5.0f, VFD);
-                tri_down(f.x + f.w - 11.0f, f.y + f.h / 2.0f, 5, VFD_DIM);
+                std::string v = rows[row].items.empty() ? std::string() : rows[row].items[rows[row].sel];
+                if (v == "mixed into Main") v = "Main";
+                else if (v.compare(0, 7, "output ") == 0) v = "Out " + v.substr(7);
+                else if (v == "off") v = "Off";
+                ui.draw(UiText::SMALL, ui.fit(UiText::SMALL, v, f.w - 22.0f), f.x + 6.0f, f.y + 5.0f, VFD);
+                tri_down(f.x + f.w - 10.0f, f.y + f.h / 2.0f, 4, VFD_DIM);
             }
-            // the diagram: wavesample/track output -> VOL -> PAN -> one of AUX 1 / BUS 3 / BUS 2 / BUS 1;
-            // AUX 1 and BUS 2/3 also go out of the OEX-6, BUS 1-3 through the FX processor to the main outputs
-            const float B0 = 522, B1 = 1347, T0 = 268, T1 = 533;   // the frame
-            line(B0, T0, B1, T0); line(B0, T1, B1, T1); line(B0, T0, B0, T1); line(B1, T0, B1, T1);
-            txt(UiText::SMALL, "Wavesample / Track", 652, 276); txt(UiText::SMALL, "Output", 652, 296);
-            // VOL triangle and PAN box
-            line(534, 324, 534, 386); line(534, 324, 596, 355); line(534, 386, 596, 355);
-            txt(UiText::SMALL, "Vol", 556, 346);
-            line(596, 355, 615, 355); tri(615, 349, 615, 361, 626, 355, INK);
-            rect(626, 334, 676, 376); txt(UiText::SMALL, "Pan", 651, 346);
-            // round dots and arrows of the printed diagram
-            auto disc = [&](float x, float y, float r, uint32_t c) {     // r in photo units
-                SDL_Color col{ (Uint8)(c >> 16), (Uint8)(c >> 8), (Uint8)c, 255 };
-                const int N = 20; SDL_Vertex v[N * 3];
-                const float cx = oxp(x), cy = oyp(y), rr = r * XS;
-                for (int i = 0; i < N; i++) {
-                    float a0 = (float)(2 * M_PI * i / N), a1 = (float)(2 * M_PI * (i + 1) / N);
-                    v[i * 3] = { { cx, cy }, col, {0, 0} };
-                    v[i * 3 + 1] = { { cx + rr * cosf(a0), cy + rr * sinf(a0) }, col, {0, 0} };
-                    v[i * 3 + 2] = { { cx + rr * cosf(a1), cy + rr * sinf(a1) }, col, {0, 0} };
-                }
-                SDL_RenderGeometry(R, nullptr, v, N * 3, nullptr, 0);
-            };
-            auto arrow = [&](float x0, float y0, float x1, float y1, float k = 1) {    // a line ending in an arrowhead at x1,y1
-                float dx = x1 - x0, dy = y1 - y0, len = std::sqrt(dx * dx + dy * dy);
-                if (len < 1) return;
-                dx /= len; dy /= len;
-                const float L = 15 * k, Wd = 6 * k;
-                line(x0, y0, x1 - dx * L * 0.8f, y1 - dy * L * 0.8f);
-                tri(x1, y1, x1 - dx * L - dy * Wd, y1 - dy * L + dx * Wd, x1 - dx * L + dy * Wd, y1 - dy * L - dx * Wd, INK);
-            };
-            // the pan's L/R to the selector
-            const float SX = 754;
-            static const char *const OUTS[4] = { "Aux 1", "Bus 3", "Bus 2", "Bus 1" };
-            const float LY[4] = { 300, 336, 372, 408 };             // the four output lines, evenly spaced
-            arrow(676, 348, 703, 348, 0.6f); arrow(676, 362, 703, 362, 0.6f);    // the pan's two outputs, to the switch
-            txt(UiText::SMALL, "L", 708, 322); txt(UiText::SMALL, "R", 708, 368);
-            disc(712, 355, 3.5f, INK); arrow(712, 355, SX - 7, LY[1] + 3.5f, 0.8f);   // the switch, on BUS 3
-            for (int k = 0; k < 4; k++) { dot(SX, LY[k]); txt(UiText::SMALL, OUTS[k], SX + 8, LY[k] - 21, 0); }
-            // AUX 1: right and up to its output (the arrows stop under the choice fields)
-            const float AT = 141;                                    // arrow tips: just under the fields
-            line(SX, LY[0], 845, LY[0]); line(845, 182, 845, LY[0]); line(555, 182, 845, 182); arrow(555, 182, 555, AT);
-            // BUS 3: right, a branch up to its output; BUS 2: a branch up to its output
-            line(SX, LY[1], 1012, LY[1]);
-            disc(966, LY[1], 4, INK); line(966, 196, 966, LY[1]); line(966, 196, 1259, 196); arrow(1259, 196, 1259, AT);
-            line(SX, LY[2], 1012, LY[2]);
-            disc(908, LY[2], 4, INK); arrow(908, LY[2], 908, AT);
-            line(SX, LY[3], 1012, LY[3]);
-            // FX PROCESSOR: BUS 3 and BUS 2 through a switch each, BUS 1 straight, into the summing point
-            rect(1012, 283, 1176, 427);
-            txt(UiText::SMALL, "FX Processor", 1094, 290);
-            const float SUMX = 1142, SUMY = LY[2], SUMR = 10;
-            for (int k = 1; k <= 2; k++) {
-                const float y = LY[k];
-                line(1012, y, 1040, y); disc(1040, y, 4, INK);
-                arrow(1040, y, 1066, y - 24);                       // the open switch
-                disc(1080, y, 4, INK);
-            }
-            line(1080, LY[1], 1094, LY[1]); arrow(1094, LY[1], SUMX - SUMR * 0.75f, SUMY - SUMR * 0.75f);
-            arrow(1080, LY[2], SUMX - SUMR - 1, SUMY);
-            line(1012, LY[3], 1094, LY[3]); arrow(1094, LY[3], SUMX - SUMR * 0.75f, SUMY + SUMR * 0.75f);
-            disc(SUMX, SUMY, SUMR, INK); disc(SUMX, SUMY, SUMR - 1.6f, 0x151619);
-            line(SUMX - 6, SUMY, SUMX + 6, SUMY); line(SUMX, SUMY - 6, SUMX, SUMY + 6);
-            // to the main outputs, through the volume slider
-            line(SUMX + SUMR, SUMY, 1235, SUMY); line(1235, 335, 1235, SUMY);
-            line(1222, 335, 1248, 335); line(1222, 335, 1235, 312); line(1248, 335, 1235, 312);
-            arrow(1235, 312, 1235, 278);
-            txt(UiText::SMALL, "L", 1222, 282); txt(UiText::SMALL, "R", 1250, 282);
-            txt(UiText::SMALL, "Main Stereo", 1236, 222); txt(UiText::SMALL, "Outputs", 1236, 240);
-            txt(UiText::SMALL, "Volume", 1258, 324, 0); txt(UiText::SMALL, "Slider", 1258, 342, 0);
-            // the keyboard, with the two wheels
-            rect(548, 452, 574, 500); line(561, 452, 561, 500);
+            line(oex_cx(0), 72, oex_cx(7), 72);
+            txt(UiText::SMALL, "Output", (oex_cx(0) + oex_cx(7)) / 2, 80);
+            line(1330, 56, 1330, 74); line(1305, 74, 1355, 74);
+            txt(UiText::SMALL, "Input", 1330, 80);
             {
-                const float k0 = 598, k1 = 1268, ky0 = 438, ky1 = 518;
-                grad(oxp(k0), oyp(ky0), oxp(k1) - oxp(k0), oyp(ky1) - oyp(ky0), 0xe6e6e2, 0xe6e6e2);
-                const int NW = 36;
-                for (int i = 0; i <= NW; i++) { float x = k0 + (k1 - k0) * i / NW; grad(oxp(x), oyp(ky0), 1, oyp(ky1) - oyp(ky0), 0x16171a, 0x16171a); }
-                for (int i = 0; i < NW; i++) {
-                    int n = i % 7;
-                    if (n == 2 || n == 6 || i == NW - 1) continue;   // none after E and B, nor after the top C
-                    float x = k0 + (k1 - k0) * (i + 1) / NW;
-                    grad(oxp(x) - 4, oyp(ky0), 8, (oyp(ky1) - oyp(ky0)) * 0.6f, 0x16171a, 0x16171a);
-                }
+                std::string dev = edit.audio_out.empty() ? std::string("Default output device") : edit.audio_out;
+                ui.draw(UiText::SMALL, ui.fit(UiText::SMALL, dev, 220 * XS), oxp(1330), oyp(124), 0x8e9094, 0, 1);
+                int mp = edit.main_pair;
+                std::string mains = "Main: outputs " + std::to_string(mp * 2 + 1) + "-" + std::to_string(mp * 2 + 2);
+                ui.draw(UiText::SMALL, mains, oxp(1330), oyp(124) + 14, 0x8e9094, 0, 1);
             }
+            // what goes out of it: the voices given an output of 1-8 OUT (DOC II channels 9-16)
+            ui.draw(UiText::SMALL, "Voices set to outputs 1-8 (separate outs) come out here only:", oxp(60), oyp(230), 0x8e9094, 0, 0);
+            ui.draw(UiText::SMALL, "Off = silent, as on an EPS without the OEX-8; Main = mixed into the main outputs.", oxp(60), oyp(230) + 16, 0x8e9094, 0, 0);
+            line(30, 428, 1420, 428);
+            ui.draw(UiText::TITLE, "Output Expander", oxp(1420), oyp(452), INK, 0, 2);
+            line(860, 522, 1420, 522); line(860, 536, 1420, 536);
             // the user's own pictures for the box (faceplate/oex.png), if there are any
             oex_face.draw(R, SDL_Rect{ XX, XY, XW, XH });
             ui.draw(UiText::SMALL, "Choose where each output goes  -  used at once  -  Esc or a click outside the box: close",

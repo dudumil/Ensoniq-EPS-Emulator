@@ -138,8 +138,10 @@ void Duart::run(double clocks) {
             ct_acc -= 1.0;
             if (mode >= 4) {   // timer: square wave of period 2 x preload, ISR once per period
                 if (counter == 0) {
-                    counter = (ctur << 8) | ctlr;
+                    // (a half period is the preload's number of clocks: this clock is the first)
+                    counter = (uint16_t)(((ctur << 8) | ctlr) - 1);
                     ct_half = !ct_half;
+                    if (ct_out) ct_out(ct_half);
                     if (!ct_half || !half_period_irq) isr |= 0x08;
                 }
                 else counter--;

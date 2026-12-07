@@ -80,6 +80,16 @@ Eps16::Eps16() {
     };
     dmac.mem_r8 = [this](uint32_t a) { return (uint8_t)read(a, 1); };
     dmac.mem_w8 = [this](uint32_t a, uint8_t v) { write(a, v, 1); };
+    dmac.mem_r16 = [this](uint32_t a) { return (uint16_t)read(a, 2); };
+    dmac.mem_w16 = [this](uint32_t a, uint16_t v) { write(a, v, 2); };
+    // Sampling: the OS puts the DUART's counter/timer on OP3 (SREQ, OPCR = 04), which through Q3 is
+    // the DMAC's channel 0 request: one transfer per timer period - the DOC II's A/D register into
+    // the sound memory - at the sampling rate the OS set the timer to
+    duart.ct_out = [this](bool level) {
+        if (level && (duart.output_config() & 0x0c) == 0x04 && dmac.active(0)) {
+            samp_req++;
+        }
+    };
     dmac.irq_cb = [this](bool s) { irq_dmac = s; update_ipl(); };
     fdc.drq_cb = [this](bool s) { dmac.set_req(0, s); };
     fdc.irq_cb = [this](bool s) { dmac.set_pcl(0, !s); };    // INTRQ -> Q1 -> /PCL0
@@ -281,6 +291,7 @@ void Eps16::write(uint32_t a, uint32_t v, int sz) {
         if (sz == 4) { write(a, v >> 16, 2); write(a + 2, v & 0xffff, 2); return; }
         const uint32_t w = (a - WAVE_BASE) >> 1;
         if (w >= wave_words) return;
+        if (DBG(EPS_DBG_WW)) { static uint32_t lastpc = 0; uint32_t pc = last_pc(); if (pc != lastpc) { lastpc = pc; fprintf(stderr, "WW %.4f %06x = %04x pc=%06x\n", total_cycles / cpu_clock, a, v & 0xffff, pc); } }
         if (sz == 2) wave[w] = v;
         else if (a & 1) wave[w] = (wave[w] & 0xff00) | (v & 0xff);
         else wave[w] = (wave[w] & 0x00ff) | ((v & 0xff) << 8);
@@ -299,10 +310,12 @@ void Eps16::feed_input(const float *lr, size_t frames, double rate) {
 }
 
 float Eps16::next_input() {
+    // the input as it is at this moment of the machine's time (the A/D is read by the VU meter and
+    // by the DMA at the OS's sampling rate: each reading takes the input where it has got to)
     std::lock_guard<std::mutex> g(input_mx);
-    double fr = esp_rate;
-    if (fr <= 0) return 0;
-    in_pos += input_rate / fr;
+    const double dt = (total_cycles - in_clock) / cpu_clock;
+    in_clock = total_cycles;
+    in_pos += input_rate * (dt > 0.1 ? 0.1 : dt);
     while (in_pos >= 1.0 && !input.empty()) { in_last = input.front(); input.pop_front(); in_pos -= 1.0; }
     if (in_pos >= 1.0) in_pos = 0;           // starved: hold the last value
     float a = std::fabs(in_last); if (a > in_peak) in_peak = a;
@@ -312,10 +325,11 @@ float Eps16::next_input() {
 // One DOC II frame. Output channels 0-7 reach the main outputs through the panner: CA0-CA2 switch
 // three resistors (16K, 8.2K, 3.9K: weights 1, 2, 4) between the right (bit low) and the left (bit
 // high) summing amplifiers. CA3 inhibits the panner: channels 8-15 are for the OEX-8 expander only
-// (here: its outputs 1-6 on the three AUX pairs; silent while those are not taken out - the OS
-// also parks its idle voices on channel 9).
+// (channel 8 + n = OEX-8 output n + 1; silent without it - the OS also parks its idle voices on
+// channel 9).
 void Eps16::doc_frame() {
     int32_t ch[16];
+    esp_rate = doc.sample_rate(doc_clock);     // (the rate the sampling input is read at: one A/D reading per frame)
     doc.generate_frame(ch);
     double l = 0, r = 0;
     for (int c = 0; c < 8; c++) {
@@ -323,15 +337,14 @@ void Eps16::doc_frame() {
         const double wl = ((c & 1) + 2 * ((c >> 1) & 1) + 4 * ((c >> 2) & 1)) / 7.0;
         l += ch[c] * wl; r += ch[c] * (1.0 - wl);
     }
-    float aux[6];
-    for (int a = 0; a < 6; a++) aux[a] = ch[8 + a] / 65536.0f;
+    for (int o = 0; o < 8; o++)               // OEX-8 outputs mixed into the main outputs (centre)
+        if (oex_route[o] == 1 && ch[8 + o]) { l += ch[8 + o] * 0.5; r += ch[8 + o] * 0.5; }
     if (op_pins & 0x04) l = r = 0;          // OP2: MUTE (pin high = muted)
     // the volume slider sets the DOC II's D/A reference (VREF): an analog volume, before the outputs
     const float vol = (analog[AN_VOLUME] & 0x3ff) / 1023.0f;
     const float k = vol / 65536.0f;         // (the analog gain: room for several voices on one channel)
-    float cur[8] = { (float)l * k, (float)r * k };
-    for (int a = 0; a < 3; a++)
-        if (!aux_to_main[a]) { cur[2 + a * 2] = aux[a * 2]; cur[3 + a * 2] = aux[a * 2 + 1]; }
+    float cur[DacOut::CH] = { (float)l * k, (float)r * k };
+    for (int o = 0; o < 8; o++) cur[2 + o] = oex_route[o] == 2 ? ch[8 + o] * k : 0.0f;
     dac.push(cur, aux_separate(), doc.sample_rate(doc_clock), out_rate, audio, audio_aux);
 }
 
@@ -350,6 +363,10 @@ void Eps16::run(int64_t clocks) {
     asr_instr_hook_on = on_instr ? 1 : 0;
     while ((int64_t)total_cycles < target) {
         int c = m68k_execute(16);
+        if (samp_req > 0) {                      // (a sampling request from SREQ: one transfer)
+            samp_req--;
+            dmac.set_req(0, true); c += dmac.run(64); dmac.set_req(0, false);
+        }
         if (dmac.active(0) || dmac.active(1)) c += dmac.run(64);
         total_cycles += c;
         fdc.run(c);

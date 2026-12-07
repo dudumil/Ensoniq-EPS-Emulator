@@ -51,11 +51,21 @@ void ES5504::generate_voice(Voice &v, int32_t *out) {
     // the volume D/A is the reference of the waveform D/A: an analog multiplication
     out[v.ca & 15] += (s * (int32_t)(v.vol >> 4)) >> 12;
 
-    if (v.control & CR_STOPMASK) return;
     // address generation: add FC; past the loop end (the loop start when decrementing) the voice
     // stops, or the remainder is added to the other end of the loop (bi-directional: turns round)
     const int64_t fc = v.fc >> 1;
     int64_t ac = acc, st = v.start, en = v.end;
+    if (v.control & CR_STOPMASK) {
+        // a stopped voice keeps computing its next address (it is only not stored), and interrupts
+        // whenever that is at or past the loop end (the start when decrementing), "regardless of the
+        // state of the loop mode bits": the EPS times its sampling with a stopped voice whose
+        // accumulator sits past its end - one interrupt per voice cycle
+        if (v.control & CR_IRQE) {
+            const bool hit = (v.control & CR_DIR) ? ac - fc <= st : ac + fc >= en;
+            if (hit) v.control |= CR_IRQ;
+        }
+        return;
+    }
     if (!(v.control & CR_DIR)) {
         ac += fc;
         if (ac >= en) {
