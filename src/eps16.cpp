@@ -73,6 +73,7 @@ Eps16::Eps16() {
             return (uint16_t)(iv << 5);
         }
         const uint16_t v = analog[sel] & 0x3ff;
+        if (DBG(EPS_DBG_POT)) fprintf(stderr, "ADC %.4f op=%02x sel=%d -> %d pc=%06x\n", total_cycles / cpu_clock, op_pins, sel, v, last_pc());
         seed_pot_filter(v);
         return (uint16_t)(v << 5);
     };
@@ -324,7 +325,9 @@ void Eps16::doc_frame() {
     float aux[6];
     for (int a = 0; a < 6; a++) aux[a] = ch[8 + a] / 65536.0f;
     if (op_pins & 0x04) l = r = 0;          // OP2: MUTE (pin high = muted)
-    const float k = 1.0f / 65536.0f;        // (the analog gain: room for several voices on one channel)
+    // the volume slider sets the DOC II's D/A reference (VREF): an analog volume, before the outputs
+    const float vol = (analog[AN_VOLUME] & 0x3ff) / 1023.0f;
+    const float k = vol / 65536.0f;         // (the analog gain: room for several voices on one channel)
     float cur[8] = { (float)l * k, (float)r * k };
     for (int a = 0; a < 3; a++)
         if (!aux_to_main[a]) { cur[2 + a * 2] = aux[a * 2]; cur[3 + a * 2] = aux[a * 2 + 1]; }

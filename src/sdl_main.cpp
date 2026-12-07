@@ -167,14 +167,13 @@ static std::vector<Ctl> make_controls(const RackUI &rack) {
 }
 static uint16_t ctl_raw(const Ctl &c) {
     double v = c.val < 0 ? 0 : c.val > 1 ? 1 : c.val;
-    // The OS reads the sliders against the reference input (AN7 = 600): Volume is at maximum from
-    // ~1.6 x the reference, Data Entry spans about 0.48..1.6 x the reference (-99..+99 measured).
     if (c.ch == Eps16::AN_VOLUME) return (uint16_t)(v * 1023);
     // A real Data Entry slider never reads exactly 0 at the bottom. The OS treats a reading of 0
     // as a moving slider and keeps forcing the value to the minimum, which locked the arrows.
     // the Data Entry slider: at the top of the OS's scale a list (the files in Load) runs past its
     // last item and comes back to the first, at 942: the travel stops just under it
-    if (c.ch == Eps16::AN_DATA) return (uint16_t)(280 + v * (940 - 280));
+    // (the EPS reads its sliders over the whole range of the A/D: no reference input)
+    if (c.ch == Eps16::AN_DATA) return (uint16_t)(8 + v * (1015 - 8));
     return (uint16_t)(v * 1023);
 }
 static bool ctl_hit(const Ctl &c, int x, int y) {      // the knob overhangs the travel a little
@@ -1834,7 +1833,7 @@ int main(int argc, char **argv) {
                     ab.first = -0.25;
                 }
             }
-            if (!startup_efe.empty() && emu_t >= 5.0) { insert_files({ startup_efe }); startup_efe.clear(); }
+            if (!startup_efe.empty() && emu_t >= 7.0) { insert_files({ startup_efe }); startup_efe.clear(); }   // (once the OS has loaded: ~5.4 s)
             if (quit_at >= 0 && emu_t >= quit_at) quit = true;
             pv = m.panel;
             fdc_dirty = m.fdc.dirty; has_disk = m.fdc.has_disk(); scsi_fitted = m.scsi_fitted; disk_path = m.fdc.path;
