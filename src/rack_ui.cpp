@@ -305,7 +305,7 @@ void RackUI::draw(const RackState &s, VfdRenderer &vfd) {
         led(PU(270.5f + 27.5f * i), PV(489), 13, 9, 0xff2a1a, ron);
         static const int trk[8] = { 2, 8, 14, 20, 4, 34, 28, 22 };
         const bool pr = s.held && s.held[trk[i]];
-        led(PU(270.5f + 27.5f * i), PV(504.5f) + (pr ? 1.2f : 0), 18, 7, 0xffd21e, yon);
+        led(PU(270.5f + 27.5f * i), PV(504.5f) + (pr ? 1.2f : 0), 13, 9, 0xffd21e, yon);   // (the same size as the loaded LEDs)
     }
     // the EPS-M's rules: one orange line under each section name
     {
@@ -317,7 +317,7 @@ void RackUI::draw(const RackState &s, VfdRenderer &vfd) {
         // Loaded / Selected: thin lines to the first LED and down beside the last button
         const uint32_t W = 0xc9cacd;
         fill(prect(255.2f, 484.6f, 255.7f, 489.4f), W); fill(prect(255.2f, 488.9f, 265.5f, 489.4f), W);
-        fill(prect(478.6f, 484.6f, 479.1f, 513.3f), W); fill(prect(476.8f, 512.8f, 479.1f, 513.3f), W);
+        fill(prect(478.6f, 484.6f, 479.1f, 504.75f), W); fill(prect(476.8f, 504.25f, 479.1f, 504.75f), W);   // (to the selected LEDs)
     }
     // arrow triangles (solid white) above / beside the cursor buttons
     auto tri = [&](float x1, float y1, float x2, float y2, float x3, float y3) {
