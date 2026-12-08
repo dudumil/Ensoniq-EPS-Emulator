@@ -9,6 +9,7 @@ struct Settings {
     std::string audio_in;              // device name, "" = no input
     unsigned rate = 0;                 // 0 = device default
     unsigned buffer = 256;
+    int in_gain_db = 12;               // the sampler input's gain (0 / 6 / 12 / 18 / 24 dB)
     int in_left = 0, in_right = 0;     // input channel (0-based) of the sampler (mono: in_right = in_left)
     int main_pair = 0;                 // output pair for the main outputs (0 = outs 1-2)
     int aux_pair[3] = { -1, -1, -1 };  // (EPS-16 Plus OEX-6: not used here)

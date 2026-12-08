@@ -69,6 +69,7 @@ void Hd63450::write(int off, uint8_t v) {
             c.ccr = 0; c.csr = (c.csr & ~CSR_ACT) | CSR_COC | CSR_ERR; c.cer = 0x11;
             update_irq(); break;
         }
+        // (CNT set while the channel runs: the base registers hold the next block)
         c.ccr = (c.ccr & CCR_STR) | (v & 0x6f) | (v & CCR_STR);
         if (v & CCR_STR) start(ch);
         update_irq();
@@ -129,7 +130,15 @@ int Hd63450::run(int budget) {
             if (mac == 1) c.mar += n; else if (mac == 2) c.mar -= n;
             if (dac == 1) c.dar += n; else if (dac == 2) c.dar -= n;
             used += 4 * n;
-            if (--c.mtc == 0) { complete(ch); break; }
+            if (--c.mtc == 0) {
+                if (c.ccr & CCR_CNT) {      // continue mode: the next block from the base registers
+                    c.mar = c.bar; c.mtc = c.btc; c.mfc = c.bfc;
+                    c.ccr &= ~CCR_CNT; c.csr |= CSR_BTC;
+                    if (log) fprintf(stderr, "[DMAC] ch%d block done, next mar=%06x mtc=%d\n", ch, c.mar, c.mtc);
+                    update_irq();
+                    if (c.mtc == 0) { complete(ch); break; }
+                } else { complete(ch); break; }
+            }
             if (ext) break;                 // one transfer per request (cycle steal)
         }
     }

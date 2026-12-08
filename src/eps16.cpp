@@ -70,7 +70,7 @@ Eps16::Eps16() {
     doc.read_adc = [this]() -> int16_t {
         int sel = ((op_pins >> 6) & 1) | (((op_pins >> 4) & 1) << 1) | (((op_pins >> 5) & 1) << 2);
         if (sel == AN_SAMPLE) {
-            float v = next_input();
+            float v = next_input() * input_gain;
             int iv = (int)(v * 32767.0f); iv = iv < -32768 ? -32768 : iv > 32767 ? 32767 : iv;
             return (int16_t)iv;
         }

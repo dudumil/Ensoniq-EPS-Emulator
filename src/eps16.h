@@ -59,6 +59,7 @@ public:
 
     void feed_input(const float *lr, size_t frames, double rate);
     float in_peak = 0;
+    float input_gain = 4.0f;               // the sampling input's gain before the A/D (Options: Input level)
 
     void midi_in(uint8_t b) { duart.rx_byte(0, b); }
     std::function<void(uint8_t)> midi_out;

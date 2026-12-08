@@ -29,6 +29,7 @@ bool Settings::load(const std::string &file) {
         else if (k == "sample_rate") rate = (unsigned)n;
         else if (k == "buffer") buffer = (unsigned)n;
         else if (k == "input_left") in_left = n - 1;
+        else if (k == "input_gain_db") in_gain_db = n < 0 ? 0 : n > 24 ? 24 : n / 6 * 6;
         else if (k == "main_out") main_pair = n > 0 ? (n - 1) / 2 : 0;
         else if (k == "aux1_out" || k == "aux2_out" || k == "aux3_out") aux_pair[k[3] - '1'] = v == "off" ? (k[3] == '1' ? -2 : -1) : n > 0 ? (n - 1) / 2 : -1;
         else if (k.size() == 8 && k.compare(0, 3, "oex") == 0 && k.compare(4, 4, "_out") == 0 && k[3] >= '1' && k[3] <= '8')
@@ -61,6 +62,7 @@ bool Settings::save() const {
     fprintf(f, "audio_driver=%s\naudio_out=%s\naudio_in=%s\n", audio_api.c_str(), audio_out.c_str(), audio_in.c_str());
     fprintf(f, "sample_rate=%u\nbuffer=%u\n", rate, buffer);
     fprintf(f, "# input channel for the sampler (mono; 1 = first input of the device)\ninput_left=%d\n", in_left + 1);
+    fprintf(f, "# gain of the sampler input in dB (0, 6, 12, 18 or 24)\ninput_gain_db=%d\n", in_gain_db);
     fprintf(f, "# first output of the main stereo pair (1 = outs 1-2, 3 = outs 3-4 ...)\n");
     fprintf(f, "main_out=%d\n", main_pair * 2 + 1);
     fprintf(f, "# OEX-8 outputs 1-8: off, main (mixed into the main outputs) or the device output (1 = first)\n");

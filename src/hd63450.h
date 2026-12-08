@@ -1,6 +1,7 @@
 // Hitachi HD68440 / HD68450 DMA controller (the 2-channel 68440 on the EPS-16 Plus).
-// Only what the EPS-16 Plus firmware uses: single-block transfers between memory and an
-// 8-bit device port, external request (REQ) or auto request, normal/error interrupts.
+// Only what the EPS firmwares use: block transfers between memory and a device port (continue
+// mode: the next block from the base registers), external request (REQ) or auto request,
+// normal/error interrupts.
 #pragma once
 #include <cstdint>
 #include <functional>

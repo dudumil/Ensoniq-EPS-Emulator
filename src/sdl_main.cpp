@@ -963,6 +963,7 @@ int main(int argc, char **argv) {
 
     // (re)opens the audio streams from cfg; call with mmx held
     auto apply_audio = [&]() {
+        m.input_gain = powf(10.0f, cfg.in_gain_db / 20.0f);
         audio_active = false;
         aio.close();
         ring.reset();
@@ -1029,7 +1030,7 @@ int main(int argc, char **argv) {
     std::vector<std::string> midi_ins, midi_outs;
     NativeMenu nmenu;
     std::string opt_msg, scsi_note;
-    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DAC, O_FLASH, O_FAST, O_N };
+    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DAC, O_FLASH, O_FAST, O_N };
     static const unsigned BUFS[] = { 32, 64, 128, 256, 512, 1024, 2048 };
     auto out_dev_info = [&](const Settings &st) -> AudioDevice {
         for (auto &d : devices_of(st.audio_api)) if (d.outputs > 0 && (d.name == st.audio_out || (st.audio_out.empty() && d.default_out))) return d;
@@ -1180,6 +1181,9 @@ int main(int argc, char **argv) {
         r[O_INL].label = "Channel (mono)";
         for (int c = 0; c < nin; c++) r[O_INL].items.push_back(std::to_string(c + 1));
         r[O_INL].sel = std::min(edit.in_left, nin - 1);
+        r[O_INGAIN].label = "Input level";
+        r[O_INGAIN].items = { "0 dB", "+6 dB", "+12 dB", "+18 dB", "+24 dB" };
+        r[O_INGAIN].sel = std::clamp(edit.in_gain_db / 6, 0, 4);
         r[O_MIDIIN].label = "MIDI In";
         r[O_MIDIIN].items.push_back("(none)");
         for (auto &p : midi_ins) { r[O_MIDIIN].items.push_back(p); if (p == edit.midi_in) r[O_MIDIIN].sel = (int)r[O_MIDIIN].items.size() - 1; }
@@ -1234,6 +1238,7 @@ int main(int argc, char **argv) {
             edit.oex_out[row - O_OX1] = x.sel == 0 ? -1 : x.sel == 1 ? -2 : x.sel - 2; break;
         case O_IN: edit.audio_in = x.sel == 0 ? "" : x.sel == 1 ? "*" : v; edit.in_left = edit.in_right = 0; break;
         case O_INL: edit.in_left = edit.in_right = x.sel; break;
+        case O_INGAIN: edit.in_gain_db = x.sel * 6; m.input_gain = powf(10.0f, edit.in_gain_db / 20.0f); break;
         case O_MIDIMAP: edit.midi_remap = x.sel == 0; break;
         case O_MIDIIN: edit.midi_in = x.sel == 0 ? "" : v; edit.midi_in_set = true; break;
         case O_MIDIOUT: edit.midi_out = x.sel == 0 ? "" : v; break;
@@ -1324,8 +1329,8 @@ int main(int argc, char **argv) {
     // have their own menus, OEX and SCSI)
     const Sect sects[4] = {
         { "Audio Outputs", 0, Y0, { O_API, O_OUT, O_RATE, O_BUF, O_MAIN } },
-        { "Sampler Input", 1, Y0, { O_IN, O_INL } },
-        { "MIDI", 1, Y0 + ROW_H * 3 + 6, { O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP } },
+        { "Sampler Input", 1, Y0, { O_IN, O_INL, O_INGAIN } },
+        { "MIDI", 1, Y0 + ROW_H * 4 + 6, { O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP } },
         { "Hardware", 0, Y0 + ROW_H * 6 + 6, { O_DAC, O_FLASH, O_FAST, O_BOOT } } };
     // OEX-6 page (menu OEX): a copy of the Output Expander's top, with the AUX 1 / BUS 2 / BUS 3
     // outputs chosen under their legends. Positions in "photo units" (a 1450 x 645 picture of the box).
@@ -1370,7 +1375,7 @@ int main(int argc, char **argv) {
     };
     // keyboard order of the fields
     const int ORDER[] = { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_DAC, O_FLASH, O_FAST, O_BOOT,
-                          O_IN, O_INL, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP };
+                          O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP };
     const int N_ORDER = (int)(sizeof ORDER / sizeof ORDER[0]);
     auto order_pos = [&](int row) { for (int i = 0; i < N_ORDER; i++) if (ORDER[i] == row) return i; return 0; };
     bool show_kb = cfg.show_keyboard;
