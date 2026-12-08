@@ -57,7 +57,9 @@ Eps16::Eps16() {
     panel.eps = true;
     esp.defer_gpr_reads = !getenv("EPS_NODEFER");
     panel.send = [this](uint8_t b) { if (panel.log) fprintf(stderr, "[PANEL->CPU %.4f] %02x\n", total_cycles / cpu_clock, b); duart.rx_byte(1, b); };
-    doc.irq_cb = [this](bool s) { irq_doc = s; update_ipl(); };
+    doc.irq_cb = [this](bool s) {
+        if (s && DBG(EPS_DBG_DOCIRQ)) { static uint64_t n = 0, last = 0; n++; uint64_t sec = (uint64_t)(total_cycles / cpu_clock); if (sec != last) { fprintf(stderr, "DOCIRQ %llu/s\n", (unsigned long long)n); n = 0; last = sec; } }
+        irq_doc = s; update_ipl(); };
     doc.read_sample_ctx = this;
     doc.read_sample_fn = [](void *ctx, uint32_t addr) -> uint16_t {
         // DOC II word addresses run from CPU $600000 (the sound RAM the OS sizes from there)
@@ -80,6 +82,11 @@ Eps16::Eps16() {
         }
         const uint16_t v = analog[sel] & 0x3ff;
         if (DBG(EPS_DBG_POT)) fprintf(stderr, "ADC %.4f op=%02x sel=%d -> %d pc=%06x\n", total_cycles / cpu_clock, op_pins, sel, v, last_pc());
+        // the sliders and the pedal sit between 0 V and the negative reference: the OS reads them as
+        // negative conversions. Data entry and volume: -(D2 + $A00) scaled, full at about -28800;
+        // pedal: D2 + $5C00 scaled (0 at -23552, full at about -3400), below -28672 = no pedal
+        if (sel == AN_DATA || sel == AN_VOLUME) return (int16_t)-(2304 + v * 26);
+        if (sel == AN_PEDAL) return v >= 1023 ? (int16_t)-30000 : (int16_t)(-23800 + v * 20);
         return (int16_t)(v << 5);
     };
     dmac.mem_r8 = [this](uint32_t a) { return (uint8_t)read(a, 1); };
@@ -328,8 +335,8 @@ float Eps16::next_input() {
 }
 
 // One DOC II frame. Output channels 0-7 reach the main outputs through the panner: CA0-CA2 switch
-// three resistors (16K, 8.2K, 3.9K: weights 1, 2, 4) between the right (bit low) and the left (bit
-// high) summing amplifiers. CA3 inhibits the panner: channels 8-15 are for the OEX-8 expander only
+// three resistors (16K, 8.2K, 3.9K: weights 1, 2, 4) between the left (bit low) and the right (bit
+// high) summing amplifiers (pan 0 = left). CA3 inhibits the panner: channels 8-15 are for the OEX-8 expander only
 // (channel 8 + n = OEX-8 output n + 1; silent without it - the OS also parks its idle voices on
 // channel 9).
 void Eps16::doc_frame() {
@@ -339,8 +346,8 @@ void Eps16::doc_frame() {
     double l = 0, r = 0;
     for (int c = 0; c < 8; c++) {
         if (!ch[c]) continue;
-        const double wl = ((c & 1) + 2 * ((c >> 1) & 1) + 4 * ((c >> 2) & 1)) / 7.0;
-        l += ch[c] * wl; r += ch[c] * (1.0 - wl);
+        const double wr = ((c & 1) + 2 * ((c >> 1) & 1) + 4 * ((c >> 2) & 1)) / 7.0;
+        r += ch[c] * wr; l += ch[c] * (1.0 - wr);
     }
     for (int o = 0; o < 8; o++)               // OEX-8 outputs mixed into the main outputs (centre)
         if (oex_route[o] == 1 && ch[8 + o]) { l += ch[8 + o] * 0.5; r += ch[8 + o] * 0.5; }
