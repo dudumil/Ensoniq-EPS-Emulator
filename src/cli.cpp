@@ -153,7 +153,10 @@ int main(int argc, char **argv) {
         if (fdc_log_t >= 0 && t >= fdc_log_t && !m.fdc.log) { m.fdc.log = true; fprintf(stderr, "[%.2f fdc log on]\n", t); }
         for (auto &e : evs) if (e.t >= t && e.t < t + step && e.code < 0x10000) m.panel.button(e.code, e.down);
         for (auto &sw : swaps) if (sw.first >= t && sw.first < t + step) { m.eject_disk(); m.insert_disk(sw.second); printf("[swap %s]\n", sw.second.c_str()); }
-        for (auto &e : avals) if (e.t >= t && e.t < t + step) m.analog[e.c & 7] = (uint16_t)e.v;
+        for (auto &e : avals) if (e.t >= t && e.t < t + step) {
+            if ((e.c & 7) == Eps16::AN_PATCH) m.set_patch(e.v & 1, e.v & 2);   // -a t:1:bits (1 left, 2 right)
+            else m.analog[e.c & 7] = (uint16_t)e.v;
+        }
         for (auto &sa : scsi_at) if (sa.t >= 0 && sa.t < t + step) {
             std::string p = sa.path, label;
             if (efe::is_single_file(p)) {
@@ -176,6 +179,9 @@ int main(int argc, char **argv) {
         if (show_ind) { d += " | ind="; for (int i = 0; i < 16; i++) d += (char)('0' + m.panel.ind[i]); }
         if (d != lastd) { printf("%7.3f |%s\n", t, d.c_str()); fflush(stdout); lastd = d; }
         out.insert(out.end(), m.audio.begin(), m.audio.end()); m.audio.clear();
+    }
+    if (const char *e = getenv("EPS_PEEK")) {   // EPS_PEEK=addr[,addr...]: words of memory at the end
+        for (const char *q = e; *q; ) { char *n; unsigned a = strtoul(q, &n, 16); printf("peek %06x = %04x\n", a, m.read(a, 2)); q = *n ? n + 1 : n; }
     }
     printf("final pc=%06x meter=%d ind=", m.last_pc(), m.panel.meter);
     for (int i = 0; i < 16; i++) printf("%d", m.panel.ind[i]);

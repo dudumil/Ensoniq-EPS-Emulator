@@ -112,6 +112,10 @@ public:
     // analog mux inputs (AN2-AN0): values 0..1023
     // (4051 inputs: Y0 pitch wheel, Y1 patch select buttons, Y2 mod wheel, Y3 volume, Y5 the data entry
     // slider, Y6 the sampling input (selected while the OS samples), Y7 the CV pedal)
+    // Patch Select (Y1): the two buttons pull the input below 0 V; the OS decodes the reading against
+    // -8192 / -16384 / -24576: none above, then RIGHT, LEFT, both (set_patch)
+    uint8_t patch_bits = 0;                // bit 0 left, bit 1 right
+    void set_patch(bool left, bool right) { patch_bits = (left ? 1 : 0) | (right ? 2 : 0); }
     enum { AN_PITCH = 0, AN_PATCH = 1, AN_MOD = 2, AN_VOLUME = 3, AN_REF = 4, AN_DATA = 5, AN_SAMPLE = 6, AN_PEDAL = 7 };
     uint16_t analog[8] = { 512, 0, 0, 1023, 512, 627, 512, 1023 };
 

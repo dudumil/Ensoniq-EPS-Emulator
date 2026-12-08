@@ -248,8 +248,7 @@ void Eps16Engine::button(int idx, bool down) {
     push(cmd_mx, cmds, [this, idx, down](Eps16 &a) {
         if (idx == PATCH_L || idx == PATCH_R) {
             patch_held[idx - PATCH_L] = down;
-            static const uint16_t v[4] = { 0, 770, 500, 1010 };   // none, left, right, both
-            a.analog[1] = v[(patch_held[0] ? 1 : 0) | (patch_held[1] ? 2 : 0)];
+            a.set_patch(patch_held[0], patch_held[1]);
         } else if (idx >= 0 && idx < 64) a.panel.button(idx, down);
     });
 }

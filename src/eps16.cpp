@@ -74,6 +74,10 @@ Eps16::Eps16() {
             int iv = (int)(v * 32767.0f); iv = iv < -32768 ? -32768 : iv > 32767 ? 32767 : iv;
             return (int16_t)iv;
         }
+        if (sel == AN_PATCH) {
+            static const int16_t lv[4] = { 0, -20480, -12288, -28672 };   // none, left, right, both
+            return lv[patch_bits & 3];
+        }
         const uint16_t v = analog[sel] & 0x3ff;
         if (DBG(EPS_DBG_POT)) fprintf(stderr, "ADC %.4f op=%02x sel=%d -> %d pc=%06x\n", total_cycles / cpu_clock, op_pins, sel, v, last_pc());
         return (int16_t)(v << 5);

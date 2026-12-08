@@ -1437,14 +1437,12 @@ int main(int argc, char **argv) {
         if (c.ch == Eps16::AN_PITCH) { int b = std::clamp((int)(v * 16383 + 0.5), 0, 16383); m.midi_in((uint8_t)(0xe0 | ch)); m.midi_in((uint8_t)(b & 127)); m.midi_in((uint8_t)(b >> 7)); }
         else if (c.ch == Eps16::AN_MOD) { m.midi_in((uint8_t)(0xb0 | ch)); m.midi_in(1); m.midi_in((uint8_t)std::clamp((int)(v * 127 + 0.5), 0, 127)); }
     };
-    // Patch Select is not a panel key: the two buttons switch resistors on the analog input AN1
-    // (measured thresholds with the reference at 600: none < 368 < right < 628 < left < 916 < both)
+    // Patch Select is not a panel key: the two buttons switch resistors on the analog input Y1 (Eps16::set_patch)
     bool patch_held[2] = { false, false };
     auto btn = [&](int idx, bool down) {
         if (idx == RackUI::PATCH_L || idx == RackUI::PATCH_R) {
             patch_held[idx - RackUI::PATCH_L] = down;
-            static const uint16_t v[4] = { 0, 770, 500, 1010 };   // none, left, right, both
-            m.analog[1] = v[(patch_held[0] ? 1 : 0) | (patch_held[1] ? 2 : 0)];
+            m.set_patch(patch_held[0], patch_held[1]);
             return;
         }
         m.panel.button(idx, down);
