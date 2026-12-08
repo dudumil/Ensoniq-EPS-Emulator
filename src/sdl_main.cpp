@@ -2125,9 +2125,30 @@ int main(int argc, char **argv) {
             vgrad(XX, XY + XH, XW, 9, 0x0e0e10, 0x040405);         // the front edge of the box
             // ---- the OEX-8 (the same box as the OEX-6): OUTPUT 1-8 along the top, each on a tick of a
             //      rail, INPUT at the right; "Output Expander" over two rules at the bottom right
+            // the OEX-8's printing (bitmaps from tools/make_panel_art.py): art(i, x, y, w, h, align) in
+            // photo units, w or h 0 = from the other; align 0 = left, 1 = centre, 2 = right of x
+            static SDL_Texture *atex[OEX_ART_N] = {};
+            auto art = [&](int i, float x, float y, float w, float h, int align) {
+                const OexArt &a = OEX_ART[i];
+                if (!atex[i]) {
+                    atex[i] = SDL_CreateTexture(R, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, a.w, a.h);
+                    std::vector<uint32_t> px((size_t)a.w * a.h);
+                    for (size_t k = 0; k < px.size(); k++) px[k] = ((uint32_t)a.alpha[k] << 24) | INK;
+                    SDL_UpdateTexture(atex[i], nullptr, px.data(), a.w * 4);
+                    SDL_SetTextureBlendMode(atex[i], SDL_BLENDMODE_BLEND);
+                    SDL_SetTextureScaleMode(atex[i], SDL_ScaleModeLinear);
+                }
+                if (w <= 0) w = h * a.w / a.h;
+                if (h <= 0) h = w * a.h / a.w;
+                const float x0 = align == 1 ? x - w / 2 : align == 2 ? x - w : x;
+                SDL_FRect d{ oxp(x0), oyp(y), w * XS, h * XS };
+                SDL_RenderCopyF(R, atex[i], nullptr, &d);
+            };
+            // (sizes measured on a photo of an OEX-8: per 136 units, the distance between two outputs,
+            //  the numbers are 17 high, OUTPUT 87 wide, INPUT 62 wide; capitals all of one size)
             for (int o = 0; o < 8; o++) {
                 const float cx = oex_cx(o);
-                txt(UiText::BODY, std::to_string(o + 1).c_str(), cx, 26);
+                art(OEX_ART_N1 + o, cx, 34, 0, 17, 1);
                 line(cx, 56, cx, 72);
                 const int row = O_OX1 + o;
                 SDL_Rect f = field_rect(row);
@@ -2142,9 +2163,9 @@ int main(int argc, char **argv) {
                 tri_down(f.x + f.w - 10.0f, f.y + f.h / 2.0f, 4, VFD_DIM);
             }
             line(oex_cx(0), 72, oex_cx(7), 72);
-            txt(UiText::SMALL, "Output", (oex_cx(0) + oex_cx(7)) / 2, 80);
-            line(1330, 56, 1330, 74); line(1305, 74, 1355, 74);
-            txt(UiText::SMALL, "Input", 1330, 80);
+            art(OEX_ART_OUTPUT, (oex_cx(0) + oex_cx(7)) / 2, 82, 87, 0, 1);
+            line(1330, 46, 1330, 74); line(1298, 74, 1362, 74);
+            art(OEX_ART_INPUT, 1330, 86, 62, 0, 1);
             {
                 std::string dev = edit.audio_out.empty() ? std::string("Default output device") : edit.audio_out;
                 ui.draw(UiText::SMALL, ui.fit(UiText::SMALL, dev, 220 * XS), oxp(1330), oyp(124), 0x8e9094, 0, 1);
@@ -2156,21 +2177,9 @@ int main(int argc, char **argv) {
             ui.draw(UiText::SMALL, "Voices set to outputs 1-8 (separate outs) come out here only:", oxp(60), oyp(230), 0x8e9094, 0, 0);
             ui.draw(UiText::SMALL, "Off = silent, as on an EPS without the OEX-8; Main = mixed into the main outputs.", oxp(60), oyp(230) + 16, 0x8e9094, 0, 0);
             line(30, 428, 1420, 428);
-            {   // "Output Expander" in the box's own face (Microgramma Extended Bold), right aligned
-                static SDL_Texture *ttex = nullptr;
-                if (!ttex) {
-                    ttex = SDL_CreateTexture(R, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, OEX_TITLE_W, OEX_TITLE_H);
-                    std::vector<uint32_t> px(OEX_TITLE_W * OEX_TITLE_H);
-                    for (size_t i = 0; i < px.size(); i++) px[i] = ((uint32_t)OEX_TITLE_ALPHA[i] << 24) | INK;
-                    SDL_UpdateTexture(ttex, nullptr, px.data(), OEX_TITLE_W * 4);
-                    SDL_SetTextureBlendMode(ttex, SDL_BLENDMODE_BLEND);
-                    SDL_SetTextureScaleMode(ttex, SDL_ScaleModeLinear);
-                }
-                // (on the OEX-8 it is 36% of the box's width, over the two rules, which are as long)
-                const float tw = 519 * XS, th = tw * OEX_TITLE_H / OEX_TITLE_W;
-                SDL_FRect d{ oxp(1420) - tw, oyp(459), tw, th };
-                SDL_RenderCopyF(R, ttex, nullptr, &d);
-            }
+            // "Output Expander" in the box's own face (Microgramma Extended Bold), right aligned: on the
+            // OEX-8 it is 36% of the box's width, over the two rules, which are as long
+            art(OEX_ART_TITLE, 1420, 459, 519, 0, 2);
             line(901, 522, 1420, 522); line(901, 536, 1420, 536);
             // the user's own pictures for the box (faceplate/oex.png), if there are any
             oex_face.draw(R, SDL_Rect{ XX, XY, XW, XH });
