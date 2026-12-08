@@ -35,21 +35,22 @@ L = []   # (text, x, y, size, colour, anchor, face, tracking)
 def lab(t, x, y, size=15, anchor='l', face='i', col=GREY, track=0.0):
     L.append((t, PU(x), PV(y), size, col, anchor, face, track))
 
-def over(t, left, top, size=15, line=0):
+def over(t, left, top, size=15, line=0, face='i'):
     """a button name over a button: left aligned at its left edge; line 0 = just over it"""
-    lab(t, left + 1.0, top - 5.0 - line * 7.0, size)
+    lab(t, left + 1.0, top - 5.0 - line * 7.0, size, face=face)
 
 # power, volume, headphone
-over('Power', 35, 420); over('Volume', 77.5, 420); over('Headphone', 35, 497)
+over('Power', 35, 420); over('Headphone', 35, 497)
+lab('Volume', 85, 415.0, 15, 'c')            # (centred over the slider, as on the EPS-M)
 # the keypad (buttons 27 x 11.5 at x 120 / 147.5 / 175, rows at y 358 / 389.5 / 421 / 453)
 cols = (120, 147.5, 175); rows = (358, 389.5, 421, 453)
 names = (('Env 1', 'Env 2', 'Env 3'), ('Pitch', 'Filter', 'Amp'), ('LFO', 'Wave', 'Layer'))
 for r in range(3):
     for k in range(3):
-        over(str(r * 3 + k + 1), cols[k], rows[r], 13.5, 1)
+        over(str(r * 3 + k + 1), cols[k], rows[r], 13.5, 1, 'bi')   # (the numbers in bold)
         over(names[r][k], cols[k], rows[r])
 over('Keybd', cols[0], rows[3], 15, 1); over('Range', cols[0], rows[3])
-over('0', cols[1], rows[3], 13.5, 1); over('Track', cols[1], rows[3])
+over('0', cols[1], rows[3], 13.5, 1, 'bi'); over('Track', cols[1], rows[3])
 over('Sample', cols[2], rows[3])
 # mode buttons (x = 257.5 + 27.5 i, top 454)
 mx = lambda i: 257.5 + 27.5 * i
