@@ -316,17 +316,63 @@ void Eps16::feed_input(const float *lr, size_t frames, double rate) {
     while (input.size() > maxs) input.pop_front();
 }
 
+// the filter clock code: U37 is loaded with CA0-CA2 (the DOC's channel lines: the OS gives all the
+// voices the same low bits while it samples) and AN1 (DUART OP4)
+static int fclk_code(const ES5504 &doc, uint8_t op_pins) { return (doc.voice_ca(0) & 7) | (((op_pins >> 4) & 1) << 3); }
+
+double Eps16::input_filter_fc() const {
+    const int L = fclk_code(doc, op_pins);
+    return 10e6 / (2.0 * (17 - L)) / 50.0;
+}
+
+void Eps16::design_input_filter(int code) {
+    in_flt_code = code; in_flt_rate = input_rate;
+    const double fs = input_rate;
+    auto lowpass = [&](Biquad &q, double f0, double Q) {          // bilinear, prewarped at f0
+        f0 = std::min(f0, fs * 0.49);
+        const double k = std::tan(M_PI * f0 / fs), n = 1.0 / (1.0 + k / Q + k * k);
+        q.b0 = k * k * n; q.b1 = 2 * q.b0; q.b2 = q.b0;
+        q.a1 = 2 * (k * k - 1) * n; q.a2 = (1 - k / Q + k * k) * n;
+    };
+    const double fc = 10e6 / (2.0 * (17 - code)) / 50.0;           // XR-1008: fclk / 50
+    lowpass(in_flt[0], fc, 0.5412);                                // 4th order Butterworth
+    lowpass(in_flt[1], fc, 1.3066);
+    // R64 / C68 / R65 into U49c's inverting input (R67 10K feedback, R68 the link to it): C60 sits
+    // on the virtual ground, so one pole, R64 || R65 with C68 (28 kHz), against the clock ripple
+    {
+        const double f0 = std::min(1.0 / (2 * M_PI * 2550.0 * 2200e-12), fs * 0.49);
+        const double k = std::tan(M_PI * f0 / fs);
+        in_flt[2].b0 = k / (1 + k); in_flt[2].b1 = in_flt[2].b0; in_flt[2].b2 = 0;
+        in_flt[2].a1 = (k - 1) / (k + 1); in_flt[2].a2 = 0;
+    }
+    // C51 / R61: first order high pass at 1.6 Hz
+    const double k = std::tan(M_PI * (1.0 / (2 * M_PI * 1e-6 * 100e3)) / fs);
+    in_flt[3].b0 = 1 / (1 + k); in_flt[3].b1 = -in_flt[3].b0; in_flt[3].b2 = 0;
+    in_flt[3].a1 = (k - 1) / (k + 1); in_flt[3].a2 = 0;
+}
+
 float Eps16::next_input() {
     // the input as it is at this moment of the machine's time (the A/D is read by the VU meter and
-    // by the DMA at the OS's sampling rate: each reading takes the input where it has got to)
+    // by the DMA at the OS's sampling rate: each reading takes the filtered input where it has got to)
     std::lock_guard<std::mutex> g(input_mx);
+    const int code = fclk_code(doc, op_pins);
+    if (code != in_flt_code || input_rate != in_flt_rate) {           // (keeps the filters' state)
+        Biquad keep[4]; for (int i = 0; i < 4; i++) keep[i] = in_flt[i];
+        design_input_filter(code);
+        for (int i = 0; i < 4; i++) { in_flt[i].z1 = keep[i].z1; in_flt[i].z2 = keep[i].z2; }
+    }
     const double dt = (total_cycles - in_clock) / cpu_clock;
     in_clock = total_cycles;
     in_pos += input_rate * (dt > 0.1 ? 0.1 : dt);
-    while (in_pos >= 1.0 && !input.empty()) { in_last = input.front(); input.pop_front(); in_pos -= 1.0; }
+    while (in_pos >= 1.0 && !input.empty()) {
+        in_last = input.front(); input.pop_front(); in_pos -= 1.0;
+        float a = std::fabs(in_last); if (a > in_peak) in_peak = a;
+        double y = in_flt[3].run(in_last);
+        for (int i = 0; i < 3; i++) y = in_flt[i].run(y);
+        in_prev = in_cur; in_cur = (float)y;
+    }
     if (in_pos >= 1.0) in_pos = 0;           // starved: hold the last value
-    float a = std::fabs(in_last); if (a > in_peak) in_peak = a;
-    return in_last;
+    return in_prev + (in_cur - in_prev) * (float)in_pos;
 }
 
 // One DOC II frame. Output channels 0-7 reach the main outputs through the panner: CA0-CA2 switch

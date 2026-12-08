@@ -148,6 +148,20 @@ private:
     std::deque<float> input;
     double input_rate = 44100, in_pos = 0;
     float in_last = 0;
+    // The input filter (analog section, "INPUT FILTER"), run on the input at the computer's rate:
+    // C51/R61 (1 uF, 100K: a 1.6 Hz high pass), the XR-1008 switched capacitor low pass (4th order;
+    // fc = FCLK / 50, FCLK = 10 MHz / (2 (17 - L)) from the 74LS161 U37, L = CA0-CA2 of the DOC's
+    // voices + AN1, which the OS sets for the sampling rate) and R64/C68 (one pole at 28 kHz before
+    // U49c). Then the A/D reads it where it has got to (linear interpolation).
+    struct Biquad {
+        double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        double run(double x) { double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+    };
+    Biquad in_flt[4];                      // XR-1008 (2 sections), RC post filter, (high pass in [3])
+    int in_flt_code = -1; double in_flt_rate = 0;
+    float in_prev = 0, in_cur = 0;         // the last two filtered input samples
+    void design_input_filter(int code);
+    double input_filter_fc() const;        // the XR-1008's cutoff now (Hz)
     int unknown_budget = 300;
     bool dskchg = false;                   // /DSKCHG pin state (true = high = no change)
     unsigned last_steps = 0;

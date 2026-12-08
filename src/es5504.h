@@ -31,6 +31,7 @@ public:
     void generate_frame(int32_t out[16]);
 
     int  active_voices() const { return m_active; }
+    uint8_t voice_ca(int v) const { return m_voice[v & 31].ca; }
     double sample_rate(double clock) const { return clock / (16.0 * (m_active + 1)); }
 
     // a 16-bit word of sound memory (20-bit word address)
