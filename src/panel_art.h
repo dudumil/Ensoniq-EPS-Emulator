@@ -61,7 +61,7 @@ static const PanelLegend PANEL_LEGENDS[] = {
     { 419.6f, 589.0f, 102.22f, 15.56f, 230, 35, 0, 59256 },   // Patch Selects
     { 727.2f, 589.0f, 145.33f, 15.56f, 327, 35, 0, 63281 },   // Instrument \xb7 Tracks
     { 1348.0f, 589.0f, 78.22f, 15.56f, 176, 35, 0, 69004 },   // Data Entry
-    { 962.9f, 194.7f, 321.33f, 16.89f, 723, 38, 0, 72084 },   // Performance Sampler Module
+    { 964.4f, 194.7f, 321.33f, 16.89f, 723, 38, 0, 72084 },   // Performance Sampler Module
 };
 
 static const uint8_t PANEL_LEGEND_ALPHA[] = {
