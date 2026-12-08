@@ -83,9 +83,9 @@ Eps16::Eps16() {
         const uint16_t v = analog[sel] & 0x3ff;
         if (DBG(EPS_DBG_POT)) fprintf(stderr, "ADC %.4f op=%02x sel=%d -> %d pc=%06x\n", total_cycles / cpu_clock, op_pins, sel, v, last_pc());
         // the sliders and the pedal sit between 0 V and the negative reference: the OS reads them as
-        // negative conversions. Data entry and volume: -(D2 + $A00) scaled, full at about -28800;
+        // negative conversions. Data entry and volume: -(D2 + $A00) scaled, full at about -28800 (and clamped);
         // pedal: D2 + $5C00 scaled (0 at -23552, full at about -3400), below -28672 = no pedal
-        if (sel == AN_DATA || sel == AN_VOLUME) return (int16_t)-(2304 + v * 26);
+        if (sel == AN_DATA || sel == AN_VOLUME) return (int16_t)-(2304 + v * 29);   // (the top goes past full scale: the OS clamps, and averages the readings)
         if (sel == AN_PEDAL) return v >= 1023 ? (int16_t)-30000 : (int16_t)(-23800 + v * 20);
         return (int16_t)(v << 5);
     };

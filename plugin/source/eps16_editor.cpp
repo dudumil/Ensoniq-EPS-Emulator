@@ -199,7 +199,7 @@ private:
         double v = 1.0 - (p.y - s.y) / s.h;
         v = v < 0 ? 0 : v > 1 ? 1 : v;
         if (drag == 1) plug->edit_volume(v), plug->engine().analog(Eps16::AN_VOLUME, (uint16_t)(v * 1023));
-        else { data = v; plug->engine().analog(Eps16::AN_DATA, (uint16_t)(280 + v * (940 - 280))); }   // (940: the top of the OS's scale, see sdl_main)
+        else { data = v; plug->engine().analog(Eps16::AN_DATA, (uint16_t)(8 + v * (1015 - 8))); }   // (as in sdl_main)
     }
     void copy_pixels(int x0, int y0, int cw, int ch) {
         auto pb = bmp->getPlatformBitmap();
