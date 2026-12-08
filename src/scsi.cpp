@@ -25,7 +25,7 @@ std::unique_ptr<ScsiDevice> ScsiDevice::open(const std::string &path, Type type,
         d->path = path;
         d->type = type;
         d->readonly = true;
-        d->block_size = bs > 0 ? bs : (type == CD ? 2048 : 512);
+        d->block_size = bs > 0 ? bs : 512;   // (CD-ROMs too: see below)
         d->bytes = r->size();
         d->raw = std::move(r);
         return d;
@@ -39,7 +39,10 @@ std::unique_ptr<ScsiDevice> ScsiDevice::open(const std::string &path, Type type,
     d->path = path;
     d->type = type;
     d->readonly = ro || type == CD;
-    d->block_size = bs > 0 ? bs : (type == CD ? 2048 : 512);
+    // 512-byte blocks for CD-ROMs as well: the EPS reads them like a hard disk (READ of 512-byte
+    // blocks, no MODE SELECT to change the block size), so the CD-ROM drives used with it were set
+    // to 512-byte blocks (a jumper on most). An image named CD<id>_2048.iso keeps 2048.
+    d->block_size = bs > 0 ? bs : 512;
     fseek64(f, 0, SEEK_END);
     d->bytes = (uint64_t)ftell64(f);
     return d;
