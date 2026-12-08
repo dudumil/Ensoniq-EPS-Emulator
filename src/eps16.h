@@ -26,11 +26,9 @@
 #include "wd1772.h"
 #include "hd63450.h"
 #include "es5504.h"
-#include "es5510.h"
 #include "dac_out.h"
 #include "panel.h"
 #include "scsi.h"
-#include "flash_bank.h"
 
 class Eps16 {
 public:
@@ -85,17 +83,9 @@ public:
     Wd1772  fdc;
     Hd63450 dmac;
     ES5504  doc;                           // DOC II
-    ES5510  esp;
     Panel   panel;
     Wd33c93 scsi;
     bool scsi_fitted = false;            // the SP-2 SCSI interface (WD33C93 at 300000, DMAC channel 1)
-    FlashBank flash;                       // FB-2 Flash Bank (OTIS bank 0), when installed
-    // Memory mod (experimental): 2 MB of RAM on the J2 connector instead of the FB-2, as OTIS bank 0
-    // = CPU $400000-$5FFFFF (4 rows of 256K words picked by MA9/MA10 with CAS0, like bank 1). The
-    // stock OS does not use it (it takes anything under $600000 for flash): the OS has to be patched.
-    std::vector<uint16_t> wave0;           // (empty when not fitted)
-    void set_bank0_ram(bool on) { wave0.assign(on ? (1u << 20) : 0, 0); }
-    bool bank0_ram() const { return !wave0.empty(); }
 
     std::vector<uint8_t> rom;
     std::vector<uint8_t> ram;              // OS RAM

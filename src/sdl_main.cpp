@@ -417,7 +417,6 @@ int main(int argc, char **argv) {
 #endif
     std::string rom_dir = "roms"; bool lo_set = false, hi_set = false;
     std::string lo = "roms/EPSm-2_41-upper.bin", hi = "roms/EPSm-2_41-lower.bin", disk;   // lo = even (upper), hi = odd (lower)
-    bool force_bank0 = false;
     int ram_mb = 2, midi_in_port = -2, midi_out_port = -2;    // 2 MB sound memory = maximum expansion
     bool readonly = false, list_midi = false, nofx = false, real_disk = false;
     std::string force_boot;
@@ -441,7 +440,6 @@ int main(int argc, char **argv) {
         else if (a == "--lower" || a == "--u27" || a == "--hi") { hi = next(); hi_set = true; }
         else if (a == "--roms") rom_dir = next();
         else if (a == "--mem" || a == "--ram") ram_mb = atoi(next().c_str());
-        else if (a == "--bank0-ram") force_bank0 = true;   // (the memory mod, for this run)
         else if (a == "--midi-in") midi_in_port = atoi(next().c_str());
         else if (a == "--midi-out") midi_out_port = atoi(next().c_str());
         else if (a == "--list-midi") list_midi = true;
@@ -688,15 +686,6 @@ int main(int argc, char **argv) {
     }
     // The SP-2 SCSI interface is always fitted (--no-scsi: not): the boot ROM looks at the 7 SCSI IDs
     // before it reads the floppy (about a second here, see Wd33c93::quick_timeout)
-    // FB-2 Flash Bank: its contents live in flashbank/fb2.bin next to the program (or, when that folder
-    // cannot be written, next to eps.cfg); a missing file = an erased board
-    const std::string pref_folder = std::filesystem::u8path(cfg.path).parent_path().u8string();
-    std::string flash_path = FlashBank::file_for(cfg.app_dir, pref_folder, cfg.flash_bank);
-    if (!flash_path.empty()) m.flash.load(flash_path);
-    m.flash.install(cfg.flash_bank);
-    m.set_bank0_ram((cfg.bank0_ram || force_bank0) && !cfg.flash_bank);
-    uint32_t flash_seen = 0, flash_t = 0;           // the file is written once the flash has stopped changing
-    std::vector<uint8_t> flash_out;
 
     // ---------------------------------------------------------------- MIDI
     MidiPorts midi;
@@ -839,7 +828,7 @@ int main(int argc, char **argv) {
     for (auto &a : route_oex) a = -1;
     AudioIO aio;
     std::string audio_status;
-    const int64_t slice = 16000;                    // 1 ms of CPU time
+    const int64_t slice = (int64_t)(m.cpu_clock / 1000);   // 1 ms of the EPS's time (8000 cycles): MIDI in and the sound go in 1 ms steps
 
     WavRecorder rec;                                // used with mmx held (the emulation thread, and here)
     rec.fallback_name = "EPS recording";
@@ -1001,7 +990,9 @@ int main(int argc, char **argv) {
         m.out_rate = cur_rate;
         m.dac.set_model(cfg.dac_tda ? DacOut::TDA1541A : DacOut::IDEAL);
         unsigned buf = ok ? aio.buffer() : 256;
-        target_frames = std::max(2 * buf, (unsigned)(cur_rate * 0.006)) + 32;   // ~6 ms ahead of the device
+        // how far the machine runs ahead of the device: one device buffer and half of one more (at least
+        // 2 ms), in 1 ms steps (was two buffers + 32 frames, at least 6 ms)
+        target_frames = buf + std::max(buf / 2, (unsigned)(cur_rate * 0.002));
         underruns = 0;
         audio_status = ok ? aio.description() : "No audio: " + err;
         if (ok && !err.empty()) audio_status += "  (" + err + ")";
@@ -1025,7 +1016,7 @@ int main(int argc, char **argv) {
     std::vector<std::string> midi_ins, midi_outs;
     NativeMenu nmenu;
     std::string opt_msg, scsi_note;
-    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DAC, O_FLASH, O_FAST, O_N };
+    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DAC, O_FAST, O_N };
     static const unsigned BUFS[] = { 32, 64, 128, 256, 512, 1024, 2048 };
     auto out_dev_info = [&](const Settings &st) -> AudioDevice {
         for (auto &d : devices_of(st.audio_api)) if (d.outputs > 0 && (d.name == st.audio_out || (st.audio_out.empty() && d.default_out))) return d;
@@ -1206,14 +1197,11 @@ int main(int argc, char **argv) {
         int id = new_drive_id();
         r[O_NEWMAKE].items.push_back(id < 0 ? "No free SCSI ID in the folder" : "Create HD" + std::to_string(id) + ".img (formatted)");
         r[O_BOOT].label = "Boot from";
-        r[O_BOOT].items = { "Floppy: the OS disk image", "No floppy: SCSI drive or Flash Bank" };
+        r[O_BOOT].items = { "Floppy: the OS disk image", "No floppy: SCSI drive" };
         r[O_BOOT].sel = edit.boot_scsi ? 1 : 0;
         r[O_DAC].label = "D/A converters";
         r[O_DAC].items = { "Original (as the EPS)", "Ideal (perfect converter)" };
         r[O_DAC].sel = edit.dac_tda ? 0 : 1;
-        r[O_FLASH].label = "J2 memory connector";
-        r[O_FLASH].items = { "empty", "FB-2 Flash Bank (1 MB: OS and instruments)", "2 MB RAM (memory mod, experimental)" };
-        r[O_FLASH].sel = edit.flash_bank ? 1 : edit.bank0_ram ? 2 : 0;
         r[O_FAST].label = "Loading / saving";
         r[O_FAST].items = { "Fast: full speed, no sound meanwhile", "Real speed (as the EPS)" };
         r[O_FAST].sel = edit.fast_disk ? 0 : 1;
@@ -1251,7 +1239,6 @@ int main(int argc, char **argv) {
         case O_KBCH: edit.kbd_channel = x.sel + 1; break;
         case O_BOOT: edit.boot_scsi = x.sel == 1; break;
         case O_DAC: edit.dac_tda = x.sel == 0; break;
-        case O_FLASH: edit.flash_bank = x.sel == 1; edit.bank0_ram = x.sel == 2; break;
         case O_FAST: edit.fast_disk = x.sel == 0; break;
         }
         build_rows();
@@ -1274,7 +1261,6 @@ int main(int argc, char **argv) {
     auto apply_options = [&]() {           // call with mmx NOT held
         bool scsi_changed = edit.scsi_dir != cfg.scsi_dir;
         bool boot_changed = edit.boot_scsi != cfg.boot_scsi;
-        bool flash_changed = edit.flash_bank != cfg.flash_bank || edit.bank0_ram != cfg.bank0_ram;
         cfg = edit;
         cfg.midi_in_set = true;
         nmenu.set_display(false, cfg.colour);
@@ -1292,22 +1278,9 @@ int main(int argc, char **argv) {
                 if (cfg.boot_scsi) { if (m.fdc.has_disk()) m.eject_disk(); }
                 else if (!m.fdc.has_disk() && !os_disk.empty()) m.insert_disk(os_disk);
                 m.reset();
-                scsi_note = cfg.boot_scsi ? (cfg.flash_bank ? "Restarted: no floppy in the drive, booting from the Flash Bank or a SCSI drive" : "Restarted: booting from the SCSI drive (no floppy in the drive)")
+                scsi_note = cfg.boot_scsi ? "Restarted: booting from the SCSI drive (no floppy in the drive)"
                                           : (os_disk.empty() ? "Restarted: no OS disk image found in the roms folder"
                                                              : "Restarted: booting from the OS disk image");
-            }
-            if (flash_changed) {          // fitting or removing a board: the EPS is switched off and on again
-                if (m.flash.dirty && !flash_path.empty()) m.flash.save(flash_path);
-                if (cfg.flash_bank) {     // (a board fitted for the first time: its file's place is made now)
-                    std::string p = FlashBank::file_for(cfg.app_dir, pref_folder, true);
-                    if (p != flash_path) { flash_path = p; if (!m.flash.load(flash_path)) m.flash.mem.assign(FlashBank::SIZE, 0xff); }
-                }
-                m.flash.install(cfg.flash_bank);
-                m.set_bank0_ram(cfg.bank0_ram && !cfg.flash_bank);
-                if (!boot_changed) { if (m.fdc.has_disk() && m.fdc.dirty && !readonly) m.fdc.save(); m.reset(); }
-                scsi_note = cfg.flash_bank ? "Restarted with the FB-2 Flash Bank (contents: " + flash_path + ")"
-                          : cfg.bank0_ram ? "Restarted with 2 MB of RAM on J2 (memory mod: the stock OS does not use it yet)"
-                                          : "Restarted without the FB-2 Flash Bank (its contents are kept)";
             }
         }
         midi.apply(cfg.midi_in, cfg.midi_out);
@@ -1326,7 +1299,7 @@ int main(int argc, char **argv) {
         { "Audio Outputs", 0, Y0, { O_API, O_OUT, O_RATE, O_BUF, O_MAIN } },
         { "Sampler Input", 1, Y0, { O_IN, O_INL, O_INGAIN } },
         { "MIDI", 1, Y0 + ROW_H * 4 + 6, { O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP } },
-        { "Hardware", 0, Y0 + ROW_H * 6 + 6, { O_DAC, O_FLASH, O_FAST, O_BOOT } } };
+        { "Hardware", 0, Y0 + ROW_H * 6 + 6, { O_DAC, O_FAST, O_BOOT } } };
     // OEX-6 page (menu OEX): a copy of the Output Expander's top, with the AUX 1 / BUS 2 / BUS 3
     // outputs chosen under their legends. Positions in "photo units" (a 1450 x 645 picture of the box).
     const int XX = 150, XY = 40, XW = 1100, XH = 452;
@@ -1369,7 +1342,7 @@ int main(int argc, char **argv) {
         drop_top = std::clamp(drop_top, 0, std::max(0, n - DROP_MAX));
     };
     // keyboard order of the fields
-    const int ORDER[] = { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_DAC, O_FLASH, O_FAST, O_BOOT,
+    const int ORDER[] = { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_DAC, O_FAST, O_BOOT,
                           O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP };
     const int N_ORDER = (int)(sizeof ORDER / sizeof ORDER[0]);
     auto order_pos = [&](int row) { for (int i = 0; i < N_ORDER; i++) if (ORDER[i] == row) return i; return 0; };
@@ -1416,7 +1389,7 @@ int main(int argc, char **argv) {
     bool kb_down[KEYS] = {};
     bool wheel_from_midi[2] = { false, false };     // the wheel in the window shows the MIDI value
     int velocity = 100;
-    std::string status = disk.empty() ? (boot_scsi ? (cfg.flash_bank ? "No floppy in the drive: booting from the Flash Bank or SCSI (drop a disk image on the window to insert one)" : "Booting from SCSI: no floppy in the drive (drop a disk image on the window to insert one)")
+    std::string status = disk.empty() ? (boot_scsi ? "Booting from SCSI: no floppy in the drive (drop a disk image on the window to insert one)"
                                                    : "No OS disk found in the roms folder: drop a disk image (.img, .ede, .eda, .hfe) or an instrument (.efe) on the window")
                                       : "Disk: " + disk;
     uint32_t status_t = SDL_GetTicks();
@@ -1517,6 +1490,7 @@ int main(int argc, char **argv) {
     std::string shown_title;
 
     while (!quit) {
+        bool had_events = false;      // (the frame is drawn again when something happened)
         Panel pv;                     // snapshot of the machine state for drawing
         bool fdc_dirty, has_disk, scsi_fitted, drive_busy;
         uint32_t scsi_act = 0, scsi_wr = 0;
@@ -1527,6 +1501,7 @@ int main(int argc, char **argv) {
             // dragged, and the machine must not stay locked meanwhile
             std::vector<SDL_Event> evs;
             { SDL_Event ev; while (SDL_PollEvent(&ev)) evs.push_back(ev); }
+            had_events = !evs.empty();
             std::unique_lock<std::mutex> lk(mmx, std::defer_lock);
             for (SDL_Event &e : evs) {
                 if (e.type == SDL_QUIT) { quit = true; break; }
@@ -1836,10 +1811,6 @@ int main(int argc, char **argv) {
             scsi_wr = m.scsi.writes.load(std::memory_order_relaxed);
             m.in_peak = 0;
             scsi_sum = scsi_fitted ? m.scsi.summary() : std::string("off");
-            if (m.flash.dirty) {
-                if (m.flash.changes != flash_seen) { flash_seen = m.flash.changes; flash_t = SDL_GetTicks(); }
-                else if (SDL_GetTicks() - flash_t > 1500) { flash_out = m.flash.mem; m.flash.dirty = false; }
-            }
             // WAV recording: what happened, or what it is doing, stays in the status line
             if (!rec.event.empty()) { status = rec.event; rec.event.clear(); status_t = SDL_GetTicks(); }
             else if (rec.active()) { status = rec.status(); status_t = SDL_GetTicks(); }
@@ -1848,10 +1819,6 @@ int main(int argc, char **argv) {
             if (open_oex_at_start) { open_oex_at_start = false; open_oex(); apply_layout(); }
             if (open_scsi_at_start) { open_scsi_at_start = false; phys.open = true; phys_rescan(); apply_layout(); }
             if (create_at_start) { create_drive((unsigned)create_at_start); create_at_start = 0; }
-        }
-        if (!flash_out.empty()) {              // (the copy is written with the machine unlocked)
-            if (!FlashBank::write_file(flash_path, flash_out)) { status = "Cannot write " + flash_path; status_t = SDL_GetTicks(); }
-            flash_out.clear();
         }
         if (want_options) { open_options(); oex_mode = false; }   // enumerates devices: done with the machine unlocked
         if (want_oex) open_oex();
@@ -1905,6 +1872,27 @@ int main(int argc, char **argv) {
         // ------------------------------------------------------------ draw
         uint32_t t = SDL_GetTicks();
         bool blink_on = (t / 250) & 1;
+        // Nothing to draw when nothing has changed: the display, LEDs, sliders, keys, status line and
+        // the mouse are the same as in the last frame (with the options or a drive page open, and at
+        // least twice a second, it is drawn anyway). The window keeps its picture meanwhile.
+        {
+            static uint64_t last_key = 0;
+            static uint32_t last_draw = 0;
+            uint64_t k = 1469598103934665603ull;
+            auto mix = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
+            mix(pv.updates); mix(t / 250); mix((uint64_t)(held_button + 1)); mix((uint64_t)(held_key + 1));
+            mix(has_disk); mix(drive_busy); mix(fdc_dirty); mix(scsi_act); mix(scsi_wr);
+            for (const Ctl &c : controls) mix((uint64_t)(c.val * 1e6));
+            for (int i = 0; i < KEYS; i++) mix(midi_view.note[i].load());
+            mix(midi_view.bend.load()); mix(midi_view.mod.load());
+            mix(std::hash<std::string>()(status)); mix(status_t);
+            if (t - status_t < 12000) mix((t - status_t) / 100);
+            int mx, my; const uint32_t mb = SDL_GetMouseState(&mx, &my); mix((uint64_t)mx << 32 | (uint32_t)my); mix(mb);
+            mix(rec.active()); mix((uint64_t)H_cur);
+            const bool must = had_events || opts_open || phys.open || job.open || shot_at == -2 || t - last_draw > 500;
+            if (!must && k == last_key) { SDL_Delay(15); continue; }
+            last_key = k; last_draw = t;
+        }
         // the whole window first: with a window of other proportions (maximized, full screen) the
         // bars beside the panel would otherwise show old frames
         SDL_SetRenderDrawColor(R, 0x0c, 0x0d, 0x0e, 255);
@@ -2383,7 +2371,16 @@ int main(int argc, char **argv) {
             shot_at = -1;
         }
         SDL_RenderPresent(R);
-        SDL_Delay(audio_active ? 1 : 5);
+        // at most 60 frames a second (the panel needs no more; screens at 120-144 Hz, or no vsync,
+        // would draw it two or more times as often for nothing)
+        {
+            static uint64_t next_frame = 0;
+            const uint64_t pf = SDL_GetPerformanceFrequency(), now = SDL_GetPerformanceCounter(), per = pf / 60;
+            if (next_frame > now && next_frame - now < per * 2) SDL_Delay((Uint32)((next_frame - now) * 1000 / pf));
+            else if (!audio_active) SDL_Delay(1);
+            const uint64_t t = SDL_GetPerformanceCounter();
+            next_frame = (next_frame > t && next_frame - t < per * 2) ? next_frame + per : t + per;
+        }
     }
     stop = true;
     emu.join();
@@ -2395,7 +2392,6 @@ int main(int argc, char **argv) {
     {
         std::lock_guard<std::mutex> g(mmx);
         save_disk();
-        if (m.flash.dirty) m.flash.save(flash_path);
     }
     if (dbg_wav) if (FILE *f = fopen(dbg_wav, "wb")) {
         uint32_t n = (uint32_t)dbg_out.size(), sr = (uint32_t)cur_rate, br = sr * 4, ds = n * 2, rs = 36 + ds;

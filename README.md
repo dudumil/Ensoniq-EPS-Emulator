@@ -57,8 +57,7 @@ The generated headers are in `src/`.
 ## Credits and licences
 
 - This program is free software under the **GNU GPL v3** (`LICENSE`).
-- **Musashi** 68000 core by Karl Stenerud; **RtMidi/RtAudio** by Gary P. Scavone; **SDL2** (zlib);
-  ES5505/ES5510 code (from the EPS-16 Plus emulator) derived from MAME (BSD-3-Clause); GNU FreeFont
+- **Musashi** 68000 core by Karl Stenerud; **RtMidi/RtAudio** by Gary P. Scavone; **SDL2** (zlib); GNU FreeFont
   FreeSans; the 8x8 bitmap font by Daniel Hepper (public domain). Licence texts in `LICENSES/`.
 - Ensoniq and EPS are trademarks of their owners. This project is not affiliated with them; the ROM
   and OS are not included.

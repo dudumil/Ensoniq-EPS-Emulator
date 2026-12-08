@@ -50,12 +50,10 @@ Eps16::Eps16() {
         uint8_t pins = ~opr;
         uint8_t old = op_pins; op_pins = pins;
         fdc.side = (pins & 0x02) ? 1 : 0;          // SSEL pin high = side 1
-        esp.set_halt((pins & 0x08) != 0);          // EPSHALT high = ESP halted
         if (DBG(EPS_DBG_OP) && old != pins) fprintf(stderr, "OP pins %02x pc=%06x t=%.4f\n", pins, last_pc(), total_cycles / cpu_clock);
     };
     panel.rack = !getenv("EPS_KBD");
     panel.eps = true;
-    esp.defer_gpr_reads = !getenv("EPS_NODEFER");
     panel.send = [this](uint8_t b) { if (panel.log) fprintf(stderr, "[PANEL->CPU %.4f] %02x\n", total_cycles / cpu_clock, b); duart.rx_byte(1, b); };
     doc.irq_cb = [this](bool s) {
         if (s && DBG(EPS_DBG_DOCIRQ)) { static uint64_t n = 0, last = 0; n++; uint64_t sec = (uint64_t)(total_cycles / cpu_clock); if (sec != last) { fprintf(stderr, "DOCIRQ %llu/s\n", (unsigned long long)n); n = 0; last = sec; } }
@@ -151,11 +149,8 @@ void Eps16::reset() {
     dmac.reset();
     fdc.reset();
     doc.reset();
-    esp.reset();
-    esp.set_halt(true);
     panel.reset();
     scsi.reset();
-    flash.reset();
     // the WD33C93 interrupts once its own reset is complete: INTRQ -> /PCL1 sets PCT in
     // DMAC channel 1, which is how the boot ROM detects that the SCSI option is fitted
     if (scsi_fitted) scsi.raise(0x00);
@@ -393,6 +388,6 @@ void Eps16::run(int64_t clocks) {
         if (fdc.step_count != last_steps) { last_steps = fdc.step_count; if (fdc.has_disk()) dskchg = true; }
         duart.set_ip(1, !dskchg);           // DSK CH: high after a disk change until the head steps (inverted on the EPS)
     }
-    const uint32_t act = fdc.activity + scsi.activity.load(std::memory_order_relaxed) + flash.activity;
+    const uint32_t act = fdc.activity + scsi.activity.load(std::memory_order_relaxed);
     if (act != disk_act) { disk_act = act; disk_clock = total_cycles; }
 }

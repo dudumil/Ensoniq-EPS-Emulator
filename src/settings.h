@@ -33,11 +33,7 @@ struct Settings {
     // start-up: false = the OS is loaded from the OS disk image (floppy); true = no floppy at start, the machine
     // boots from a SCSI drive
     bool boot_scsi = false;
-    // FB-2 Flash Bank fitted (its contents: flashbank/fb2.bin next to the program, see FlashBank::file_for)
-    bool flash_bank = false;
-    // memory mod (experimental): 2 MB of RAM on the J2 connector (OTIS bank 0) instead of the FB-2
-    bool bank0_ram = false;
-    // fast disk access: while a file is loaded or saved (floppy, SCSI or FB-2, sequencer stopped) the machine
+    // fast disk access: while a file is loaded or saved (floppy or SCSI, sequencer stopped) the machine
     // runs as fast as the computer allows, without sound (see Eps16::disk_busy)
     bool fast_disk = true;
 

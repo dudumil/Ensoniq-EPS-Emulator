@@ -45,8 +45,6 @@ bool Settings::load(const std::string &file) {
         else if (k == "app_dir") app_dir = v;
         else if (k == "rom_dir") rom_dir = v;
         else if (k == "boot") boot_scsi = v == "scsi";
-        else if (k == "flash_bank") flash_bank = n != 0;
-        else if (k == "bank0_ram") bank0_ram = n != 0;
         else if (k == "fast_disk") fast_disk = n != 0;
     }
     fclose(f);
@@ -80,8 +78,6 @@ bool Settings::save() const {
     fprintf(f, "# dac: tda1541a (the converters of the EPS and OEX-6) or ideal (a perfect converter)\ndac=%s\n", dac_tda ? "tda1541a" : "ideal");
     fprintf(f, "# folder of the SCSI drive images (HD0.img, CD5.iso ...); empty = \"scsi\" next to the program\nscsi_dir=%s\n", scsi_dir.c_str());
     fprintf(f, "# start-up: floppy = load the OS disk image into the floppy drive; scsi = no floppy, boot from a SCSI drive\nboot=%s\n", boot_scsi ? "scsi" : "floppy");
-    fprintf(f, "# 1 = FB-2 Flash Bank installed (1 MB flash for the OS and instruments, kept in flashbank/fb2.bin next to the program)\nflash_bank=%d\n", flash_bank ? 1 : 0);
-    fprintf(f, "# 1 = memory mod: 2 MB of RAM on the J2 connector (OTIS bank 0, CPU $400000-$5FFFFF) instead of the FB-2\nbank0_ram=%d\n", bank0_ram && !flash_bank ? 1 : 0);
     fprintf(f, "# 1 = files load and save at full speed (the machine runs as fast as it can, without sound, meanwhile)\nfast_disk=%d\n", fast_disk ? 1 : 0);
     fprintf(f, "# folder of the program (written by it; the VST3 plug-in looks for the ROMs and disks there)\napp_dir=%s\n", app_dir.c_str());
     fprintf(f, "# folder of the ROMs chosen when they were not found (empty = the \"roms\" folder next to the program)\nrom_dir=%s\n", rom_dir.c_str());

@@ -39,10 +39,8 @@ int main(int argc, char **argv) {
     std::vector<ScsiAt> scsi_at;
     std::vector<Ev> pkeys;
     bool noscsi = false;
-    std::string flash_file;
     struct AV { double t; int c, v; };
     std::vector<AV> avals;
-    bool bank0 = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "-r" && i + 1 < argc) romdir = argv[++i];
@@ -65,7 +63,6 @@ int main(int argc, char **argv) {
             double t; int c, v; sscanf(argv[++i], "%lf:%d:%d", &t, &c, &v); avals.push_back({ t, c, v });
         }
         else if (a == "--no-scsi") noscsi = true;
-        else if (a == "-f" && i + 1 < argc) flash_file = argv[++i];   // FB-2 Flash Bank image (created when missing)
         else if (a == "-h" && i + 1 < argc) { scsi_files.push_back(argv[++i]); }
         else if (a == "-S" && i + 1 < argc) {   // t:id:path  SCSI drive attached while running (an .efa/.efe goes on a temporary hard disk)
             std::string v = argv[++i]; size_t c1 = v.find(':'), c2 = c1 == std::string::npos ? c1 : v.find(':', c1 + 1);
@@ -74,7 +71,6 @@ int main(int argc, char **argv) {
         else if (a == "-i" && i + 1 < argc) {   // freq:amp  sine wave on the sampling input
             sscanf(argv[++i], "%lf:%lf", &in_freq, &in_amp);
         }
-        else if (a == "-B") bank0 = true;        // memory mod: 2 MB of RAM as OTIS bank 0 (J2)
         else if (a == "-k" && i + 1 < argc) {   // t:code (press 0.1 s)
             double t, d = 0.1; int c; sscanf(argv[++i], "%lf:%i:%lf", &t, &c, &d);   // t:code[:hold seconds]
             evs.push_back({ t, c, true }); evs.push_back({ t + d, c, false });
@@ -84,8 +80,6 @@ int main(int argc, char **argv) {
     if (!m.load_rom_dir(romdir)) { fprintf(stderr, "no ROM in %s\n", romdir.c_str()); return 1; }
     if (getenv("EPS_TRACE_IO")) m.trace_io = true;
     m.scsi_fitted = !noscsi;
-    if (bank0) m.set_bank0_ram(true);
-    if (!flash_file.empty()) { m.flash.install(true); if (!m.flash.load(flash_file)) m.flash.dirty = true; }
     m.reset();
     if (const char *e = getenv("EPS_RING")) {   // dump the last instructions when PC enters [lo,hi]
         static uint32_t lo, hi; sscanf(e, "%x:%x", &lo, &hi);
@@ -192,11 +186,9 @@ int main(int argc, char **argv) {
         for (uint32_t p = lo; p < hi;) { char b[128]; int n = m68k_disassemble(b, p, M68K_CPU_TYPE_68000); printf("%06x %s\n", p, b); p += n; }
     }
     if (getenv("EPS_DUMP_DOC")) m.doc.dump(stdout);
-    if (getenv("EPS_DUMP_ESP")) { m.esp.list_program(stdout); printf("esp halted=%d\n", m.esp.halted()); }
     if (const char *f = getenv("EPS_DUMP_WAVE")) { FILE *o = fopen(f, "wb"); fwrite(m.wave.data(), 2, m.wave.size(), o); fclose(o); }
     if (const char *f = getenv("EPS_DUMP_RAM")) { FILE *o = fopen(f, "wb"); fwrite(m.ram.data(), 1, m.ram.size(), o); fclose(o); }
     if (getenv("EPS_SAVE_DISK") && m.fdc.dirty) m.fdc.save();   // write the floppy back
-    if (!flash_file.empty() && m.flash.dirty) m.flash.save(flash_file);
     if (!wav.empty()) wav_write(wav.c_str(), out, 44100);
     return 0;
 }
