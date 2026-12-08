@@ -1,4 +1,4 @@
-// SCSI for the ASR-10 (SP-3 option): WD33C93 bus interface controller plus image-backed
+// SCSI for the EPS (SP-2 option; the same as the ASR-10's SP-3): WD33C93 bus interface controller plus image-backed
 // targets (hard disk / CD-ROM), with ZuluSCSI-style image naming:
 //   HD<id>[<lun>][_<blocksize>].<ext>   hard disk (writable)
 //   RE<id>... / MO<id>...               removable / magneto-optical (writable, removable)
@@ -73,6 +73,8 @@ public:
     bool force_readonly = false;
     bool attach(int id, const std::string &path, ScsiDevice::Type type, int block_size = 0);
     std::string attach_error;           // why the last attach() failed (physical drives)
+    bool quick_timeout = true;
+    bool quick_disc = false;            // (that disconnect is pending)          // a selection timeout is followed by a disconnect interrupt (see select_and_transfer)
     void raise(uint8_t code);           // queue an interrupt (status code)
 
 private:

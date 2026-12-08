@@ -112,7 +112,7 @@ uint8_t ScsiDevice::execute(const uint8_t *c, int, const std::vector<uint8_t> *o
         in[0] = type == CD ? 0x05 : 0x00;
         in[1] = type == HD ? 0x00 : 0x80;            // removable medium
         in[2] = 0x02; in[3] = 0x02; in[4] = 31; in[5] = in[6] = in[7] = 0;
-        const char *vendor = "ASR10EMU", *prod = type == CD ? "CD-ROM          " : "HARD DISK       ";
+        const char *vendor = "EPSEMU  ", *prod = type == CD ? "CD-ROM          " : "HARD DISK       ";
         memcpy(&in[8], vendor, 8); memcpy(&in[16], prod, 16); memcpy(&in[32], "1.0 ", 4);
         alloc(c[4]);
         return 0;
@@ -200,7 +200,7 @@ uint8_t ScsiDevice::execute(const uint8_t *c, int, const std::vector<uint8_t> *o
 
 void Wd33c93::reset() {
     memset(regs, 0, sizeof regs);
-    addr = 0; aux = 0; irqs.clear(); buf.clear(); pos = 0; phase = IDLE; target = -1;
+    addr = 0; aux = 0; irqs.clear(); buf.clear(); pos = 0; phase = IDLE; target = -1; quick_disc = false;
     irq_update();
 }
 
@@ -235,6 +235,7 @@ uint8_t Wd33c93::read(int a) {
     case 0x19: return dma_read();
     case 0x17: {
         uint8_t v = regs[0x17];
+        if (v == 0x85 && (aux & AUX_INT)) quick_disc = false;
         aux &= ~AUX_INT;
         next_irq();
         irq_update();
@@ -302,6 +303,11 @@ void Wd33c93::finish(uint8_t status_byte) {
 
 void Wd33c93::command(uint8_t c) {
     uint8_t cc = c & 0x7f;
+    if (quick_disc) {      // the added disconnect, if it was not waited for: gone with the next command
+        quick_disc = false;
+        if ((aux & AUX_INT) && regs[0x17] == 0x85) { aux &= ~AUX_INT; next_irq(); irq_update(); }
+        else for (auto it = irqs.begin(); it != irqs.end(); ++it) if (*it == 0x85) { irqs.erase(it); break; }
+    }
     if (log) fprintf(stderr, "[SCSI] command %02x (dest id %d)\n", c, regs[0x15] & 7);
     switch (cc) {
     case 0x00:   // RESET
@@ -339,6 +345,10 @@ void Wd33c93::select_and_transfer() {
     if (!dev[target] || target == (regs[0x00] & 7)) {
         regs[0x10] = 0x00;
         raise(0x42);          // selection timeout
+        // (the EPS then waits for one more interrupt - the disconnect that follows a command - for
+        //  500000 polls, about 3 s, before it tries the next ID: 20 s of start-up with one drive.
+        //  A disconnect right away lets it go on at once; it changes nothing else)
+        if (quick_timeout) { raise(0x85); quick_disc = true; }
         return;
     }
     uint8_t op = regs[0x03];

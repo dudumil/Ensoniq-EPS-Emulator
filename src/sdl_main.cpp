@@ -592,7 +592,7 @@ int main(int argc, char **argv) {
     m.scsi_fitted = !no_scsi;
     m.reset();
 
-    // SCSI (SP-3 option): ZuluSCSI-style folder (HD<id>.img, CD<id>.iso ...) and/or explicit images.
+    // SCSI (SP-2 option): ZuluSCSI-style folder (HD<id>.img, CD<id>.iso ...) and/or explicit images.
     // Without options a folder called "scsi" next to the program or in the working directory is used.
     m.scsi_fitted = !no_scsi;
     m.scsi.force_readonly = readonly;
@@ -686,13 +686,8 @@ int main(int argc, char **argv) {
         startup_msg = err.empty() ? efe_scsi_text({ startup_efe }, label, id, false) : err;
         startup_efe.clear();
     }
-    // The SP-2 SCSI interface counts as fitted only with a drive on it: with none, the boot ROM spends
-    // half a minute looking for one before it reads the floppy.
-    {
-        bool any = false;
-        for (int i = 0; i < 8; i++) if (m.scsi.dev[i]) any = true;
-        if (m.scsi_fitted && !any) { m.scsi_fitted = false; m.reset(); }
-    }
+    // The SP-2 SCSI interface is always fitted (--no-scsi: not): the boot ROM looks at the 7 SCSI IDs
+    // before it reads the floppy (about a second here, see Wd33c93::quick_timeout)
     // FB-2 Flash Bank: its contents live in flashbank/fb2.bin next to the program (or, when that folder
     // cannot be written, next to eps.cfg); a missing file = an erased board
     const std::string pref_folder = std::filesystem::u8path(cfg.path).parent_path().u8string();

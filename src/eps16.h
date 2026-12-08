@@ -88,7 +88,7 @@ public:
     ES5510  esp;
     Panel   panel;
     Wd33c93 scsi;
-    bool scsi_fitted = false;            // (the SP-2 SCSI interface: not emulated yet)
+    bool scsi_fitted = false;            // the SP-2 SCSI interface (WD33C93 at 300000, DMAC channel 1)
     FlashBank flash;                       // FB-2 Flash Bank (OTIS bank 0), when installed
     // Memory mod (experimental): 2 MB of RAM on the J2 connector instead of the FB-2, as OTIS bank 0
     // = CPU $400000-$5FFFFF (4 rows of 256K words picked by MA9/MA10 with CAS0, like bank 1). The

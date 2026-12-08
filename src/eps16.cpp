@@ -96,6 +96,7 @@ Eps16::Eps16() {
     scsi.irq_cb = [this](bool s) { dmac.set_pcl(1, !s); };   // (assumed) WD33C93 INTRQ -> /PCL1
     if (DBG(EPS_DBG_FDC)) fdc.log = true;
     if (DBG(EPS_DBG_DMA)) dmac.log = true;
+    if (DBG(EPS_DBG_SCSI)) scsi.log = true;
     if (DBG(EPS_DBG_PANEL)) panel.log = true;
     if (getenv("EPS_NOFX")) fx_enabled = false;
     if (getenv("EPS_NOAUX1")) aux1_mix = false;
