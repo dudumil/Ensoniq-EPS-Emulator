@@ -69,7 +69,7 @@ lab('Sequencer', 534, 376.0, 15.5, 'l', 'b')
 lab('Patch Selects', 120, 527.5, 15.5, 'l', 'b')
 lab('Instrument · Tracks', 257.5, 527.5, 15.5, 'l', 'b')
 lab('Data Entry', 535, 527.5, 15.5, 'l', 'b')
-lab('Performance Sampler Module', 506.5, 352.0, 14.0, 'r', 'mg')
+lab('Performance Sampler Module', 506.5, 351.5, 18.1, 'r', 'mg')   # (about half the display's width, as on the EPS-M)
 
 fonts = {}
 def font(face, size):
@@ -120,10 +120,10 @@ with open(OUT, 'w') as o:
     o.write('};\n')
 
 # the OEX-8's "Output Expander" (for the OEX page): 8-bit alpha, at 2x the size it is drawn
-f = ImageFont.truetype(FONTS['mg'], 52)
+f = ImageFont.truetype(FONTS['mg'], 96)
 t = 'Output Expander'
-im = Image.new('L', (int(f.getlength(t)) + 16, 90), 0)
-ImageDraw.Draw(im).text((6, 10), t, font=f, fill=255)
+im = Image.new('L', (int(f.getlength(t)) + 24, 160), 0)
+ImageDraw.Draw(im).text((8, 20), t, font=f, fill=255)
 im = im.crop(im.getbbox())
 w, h = im.size
 with open(os.path.join(os.path.dirname(__file__), '..', 'src', 'oex_title.h'), 'w') as o:

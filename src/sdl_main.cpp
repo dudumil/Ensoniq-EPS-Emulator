@@ -2166,11 +2166,12 @@ int main(int argc, char **argv) {
                     SDL_SetTextureBlendMode(ttex, SDL_BLENDMODE_BLEND);
                     SDL_SetTextureScaleMode(ttex, SDL_ScaleModeLinear);
                 }
-                const float th = 34 * XS * 1.0f, tw = th * OEX_TITLE_W / OEX_TITLE_H;
-                SDL_FRect d{ oxp(1420) - tw, oyp(462), tw, th };
+                // (on the OEX-8 it is 36% of the box's width, over the two rules, which are as long)
+                const float tw = 519 * XS, th = tw * OEX_TITLE_H / OEX_TITLE_W;
+                SDL_FRect d{ oxp(1420) - tw, oyp(459), tw, th };
                 SDL_RenderCopyF(R, ttex, nullptr, &d);
             }
-            line(860, 522, 1420, 522); line(860, 536, 1420, 536);
+            line(901, 522, 1420, 522); line(901, 536, 1420, 536);
             // the user's own pictures for the box (faceplate/oex.png), if there are any
             oex_face.draw(R, SDL_Rect{ XX, XY, XW, XH });
             ui.draw(UiText::SMALL, "Choose where each output goes  -  used at once  -  Esc or a click outside the box: close",
