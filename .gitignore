@@ -16,3 +16,8 @@ scsi/*
 *.iso
 *.bin
 dist/
+
+# fonts are not distributed (personal use only)
+third_party/fonts/*.ttf
+third_party/fonts/*.TTF
+*.otf
