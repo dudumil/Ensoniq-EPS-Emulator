@@ -13,6 +13,7 @@
 #include "search_dirs.h"
 #include "hfe_image.h"
 #include "settings.h"
+#include "safe_start.h"
 #include "display_colours.h"
 #include "faceplate.h"
 #include "hq_scale.h"
@@ -404,6 +405,7 @@ static void fatal(const std::string &msg) {
 }
 
 int main(int argc, char **argv) {
+    bool safe_mode_arg = false;
 #ifdef _WIN32
     // the window drawn at the monitor's real pixels: without this, Windows draws it at 96 dpi and
     // stretches the picture (blurred) on monitors set to 125 %, 150 %...; window sizes stay in
@@ -435,7 +437,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() { return std::string(i + 1 < argc ? argv[++i] : ""); };
-        if (a == "--disk") disk = next();
+        if (a == "--safe-mode") safe_mode_arg = true;   // audio and MIDI settings back to the defaults
+        else if (a == "--disk") disk = next();
         else if (a == "--upper" || a == "--u28" || a == "--lo") { lo = next(); lo_set = true; }
         else if (a == "--lower" || a == "--u27" || a == "--hi") { hi = next(); hi_set = true; }
         else if (a == "--roms") rom_dir = next();
@@ -627,12 +630,26 @@ int main(int argc, char **argv) {
 
     // ---------------------------------------------------------------- settings
     Settings cfg;
+    SafeStart safe;
+    std::string safe_note;
     {
         std::string dir;
         if (char *pp = SDL_GetPrefPath("Ensoniq", "EPSemu")) { dir = pp; SDL_free(pp); }
         cfg.load(dir + "eps.cfg");
         cfg.path = dir + "eps.cfg";
+        safe.init(dir);
     }
+    // safe start: the last start or Options > Apply crashed or hung while opening the audio or MIDI
+    // devices (or --safe-mode): their settings go back to the defaults before anything opens
+    if (safe_mode_arg || safe.previous_failed()) {
+        SafeStart::keep_copy(cfg.path);
+        cfg.reset_audio_midi();
+        cfg.save();
+        safe_note = safe_mode_arg ? "Safe mode: the audio and MIDI settings are back to the defaults (Options to choose them again)"
+                                  : "The last start did not finish opening the audio / MIDI devices: their settings are back to the defaults (Options to choose them again)";
+        fprintf(stderr, "%s\n", safe_note.c_str());
+    }
+    safe.arm("start", SDL_GetTicks());
     // record the program's folder: the VST3 plug-in looks for the ROMs, the OS disk and the
     // "scsi" folder there too, so that both use the same files. When the ROMs came from a roms
     // folder elsewhere (macOS: next to the .app) the folder that holds it is recorded instead.
@@ -1259,6 +1276,7 @@ int main(int argc, char **argv) {
     };
     auto open_oex = [&]() { open_options(); oex_mode = true; opt_cur = O_OX1; };
     auto apply_options = [&]() {           // call with mmx NOT held
+        safe.arm("Options > Apply", SDL_GetTicks());   // (a driver that crashes with the new settings)
         bool scsi_changed = edit.scsi_dir != cfg.scsi_dir;
         bool boot_changed = edit.boot_scsi != cfg.boot_scsi;
         cfg = edit;
@@ -1393,6 +1411,7 @@ int main(int argc, char **argv) {
                                                    : "No OS disk found in the roms folder: drop a disk image (.img, .ede, .eda, .hfe) or an instrument (.efe) on the window")
                                       : "Disk: " + disk;
     uint32_t status_t = SDL_GetTicks();
+    if (!safe_note.empty()) status = safe_note;
 
     auto press_key = [&](int k, bool down, int vel) {
         if (k < 0 || k >= KEYS) return;
@@ -1490,6 +1509,7 @@ int main(int argc, char **argv) {
     std::string shown_title;
 
     while (!quit) {
+        safe.tick(SDL_GetTicks());   // (the devices have run a while: the marker goes)
         bool had_events = false;      // (the frame is drawn again when something happened)
         Panel pv;                     // snapshot of the machine state for drawing
         bool fdc_dirty, has_disk, scsi_fitted, drive_busy;
@@ -2389,6 +2409,7 @@ int main(int argc, char **argv) {
     rec.finish();                                   // a recording in progress is kept
     aio.close();
     midi.close();
+    safe.disarm();
     {
         std::lock_guard<std::mutex> g(mmx);
         save_disk();

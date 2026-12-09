@@ -39,5 +39,6 @@ struct Settings {
 
     std::string path;                  // file the settings were loaded from / are saved to
     bool load(const std::string &file);
+    void reset_audio_midi();            // safe start: the audio and MIDI settings back to the defaults
     bool save() const;
 };

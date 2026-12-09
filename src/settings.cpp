@@ -84,3 +84,15 @@ bool Settings::save() const {
     fclose(f);
     return true;
 }
+
+// safe start (see safe_start.h): SDL's default output, no input, no MIDI ports, a roomy buffer
+void Settings::reset_audio_midi() {
+    const Settings d;
+    audio_api = "sdl"; audio_out.clear(); audio_in.clear();
+    rate = 0; buffer = 512;
+    in_left = d.in_left; in_right = d.in_right; main_pair = d.main_pair;
+    for (int a = 0; a < 3; a++) aux_pair[a] = d.aux_pair[a];
+    for (int i = 0; i < 8; i++) oex_out[i] = d.oex_out[i];
+    in_gain_db = d.in_gain_db;
+    midi_in.clear(); midi_out.clear(); midi_in_set = true;
+}
