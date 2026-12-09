@@ -437,3 +437,12 @@ void Eps16::run(int64_t clocks) {
     const uint32_t act = fdc.activity + scsi.activity.load(std::memory_order_relaxed);
     if (act != disk_act) { disk_act = act; disk_clock = total_cycles; }
 }
+
+void Eps16::watch_patch_select(uint8_t b) {
+    if (b >= 0xf8) return;                                  // realtime bytes keep the running status
+    if (b & 0x80) { ps_status = b; ps_got = 0; return; }
+    if ((ps_status & 0xf0) != 0xb0) return;
+    if (ps_got == 0) { ps_ctl = b; ps_got = 1; return; }
+    ps_got = 0;                                             // (running status: the next pair)
+    if (ps_ctl == 70) set_patch((b & 0x40) != 0, (b & 0x20) != 0);
+}

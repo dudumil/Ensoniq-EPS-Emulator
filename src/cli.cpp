@@ -32,6 +32,8 @@ int main(int argc, char **argv) {
     std::vector<Ev> evs;
     struct Note { double t; int ch, n, v; };
     std::vector<Note> notes;
+    struct Raw { double t; std::vector<uint8_t> b; };
+    std::vector<Raw> raws;
     double in_freq = 0, in_amp = 0, in_ph = 0;
     std::vector<std::pair<double, std::string>> swaps;
     std::vector<std::string> scsi_files;
@@ -61,6 +63,11 @@ int main(int argc, char **argv) {
         }
         else if (a == "-a" && i + 1 < argc) {   // t:channel:value  analog input (0..1023)
             double t; int c, v; sscanf(argv[++i], "%lf:%d:%d", &t, &c, &v); avals.push_back({ t, c, v });
+        }
+        else if (a == "-x" && i + 1 < argc) {   // t:hex bytes  raw MIDI into MIDI In (e.g. "20:B0 46 40")
+            std::string v = argv[++i]; size_t c = v.find(':'); Raw r{ atof(v.substr(0, c).c_str()), {} };
+            for (const char *q = v.c_str() + c + 1; *q; ) { char *e; unsigned long x = strtoul(q, &e, 16); if (e == q) { q++; continue; } r.b.push_back((uint8_t)x); q = e; }
+            raws.push_back(r);
         }
         else if (a == "--no-scsi") noscsi = true;
         else if (a == "-h" && i + 1 < argc) { scsi_files.push_back(argv[++i]); }
@@ -162,6 +169,7 @@ int main(int argc, char **argv) {
         }
         for (auto &e : pkeys) if (e.t >= t && e.t < t + step) m.panel.key(e.code, 100, e.down);
         for (auto &n : notes) if (n.t >= t && n.t < t + step) { m.midi_in(0x90 | (n.ch - 1)); m.midi_in(n.n); m.midi_in(n.v); }
+        for (auto &r : raws) if (r.t >= t && r.t < t + step) for (uint8_t x : r.b) m.midi_in(x);
         if (in_freq > 0) {
             std::vector<float> buf; int n = (int)(44100 * step);
             for (int k = 0; k < n; k++) { float v = (float)(in_amp * sin(in_ph)); in_ph += 2 * M_PI * in_freq / 44100; buf.push_back(v); buf.push_back(v); }

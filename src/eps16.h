@@ -59,7 +59,12 @@ public:
     float in_peak = 0;
     float input_gain = 4.0f;               // the sampling input's gain before the A/D (Options: Input level)
 
-    void midi_in(uint8_t b) { duart.rx_byte(0, b); }
+    // MIDI In. Patch Select from another Ensoniq (controller 70: 0x40 left, 0x20 right) also works the
+    // Patch Select input of the panel, so that the edit pages show it (OO / *O / O* / **) as with the
+    // buttons; the message still reaches the OS as MIDI
+    void midi_in(uint8_t b) { duart.rx_byte(0, b); watch_patch_select(b); }
+    uint8_t ps_status = 0, ps_ctl = 0; int ps_got = 0;
+    void watch_patch_select(uint8_t b);
     std::function<void(uint8_t)> midi_out;
 
     double out_rate = 44100.0;
