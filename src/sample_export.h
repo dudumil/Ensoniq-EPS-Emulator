@@ -1,7 +1,7 @@
 // File > Export Samples to WAV: the WaveSamples of the instruments in the machine's memory, one
 // .wav file each (16-bit mono, at the WaveSample's own rate), with a "smpl" chunk (root key, fine
 // tune, loop points and loop type), an "inst" chunk (key and velocity range) and the WaveSample's
-// name. One folder per instrument.
+// name. One folder per instrument, and in it one folder per layer ("Layer 1", "Layer 2 (name)"...).
 //
 // The instruments are found in the sound RAM by their parameter blocks (ASR-10 External Command
 // Specification, section 7: instrument, layer and WaveSample blocks, as they are in RAM). The

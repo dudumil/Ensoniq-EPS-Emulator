@@ -68,10 +68,16 @@ std::vector<Inst> find_instruments(const Ram &r) {
         if (size < 1024) continue;
         if (!r.in(a, size)) size = r.b.size() - a;
         out.push_back({ a, (int)((pre_slot - kd.slot0) / 0x40), size });
-        a += std::min<uint64_t>(size, (uint64_t)pre_size * 256 > 1024 ? (uint64_t)pre_size * 256 : size) - 2;   // (nothing else inside it)
+        a += size - 2;                         // (nothing else inside it: its layers and WaveSamples are part of it)
     }
-    std::sort(out.begin(), out.end(), [](const Inst &x, const Inst &y) { return x.slot < y.slot; });
-    return out;
+    // one instrument per slot (a stale copy of a block left in free memory is not a second instrument)
+    std::stable_sort(out.begin(), out.end(), [](const Inst &x, const Inst &y) { return x.slot < y.slot; });
+    std::vector<Inst> one;
+    for (const Inst &in : out) {
+        if (!one.empty() && one.back().slot == in.slot) { if (in.size > one.back().size) one.back() = in; continue; }
+        one.push_back(in);
+    }
+    return one;
 }
 
 std::string clean(std::string s) {             // for a file name
@@ -152,16 +158,39 @@ Result export_wavs(const std::vector<uint8_t> &ram, const std::string &dir) {
         std::error_code ec;
         fs::create_directories(folder, ec);
         if (ec) { res.error = "Cannot create the folder " + folder.u8string(); return res; }
-        // layers: which one plays each WaveSample, and its velocity range
+        // layers: which one plays each WaveSample, its velocity range and its name
         int ws_layer[128] = {};
         unsigned lay_vel[9][2] = {};
+        std::string lay_name[9];
         for (int l = 0; l < 8; l++) {
             const uint32_t o = r.off(a, I_LAYERS + 2 * l);
             if (!o || a + o >= end) continue;
             const uint64_t la = a + o;
             lay_vel[l + 1][0] = r.hi(la, L_VEL_LO); lay_vel[l + 1][1] = r.hi(la, L_VEL_HI);
+            lay_name[l + 1] = r.name(la);
             for (int k = 0; k < 88; k++) { unsigned ws = r.hi(la, L_MAP + k); if (ws > 0 && ws < 128 && !ws_layer[ws]) ws_layer[ws] = l + 1; }
         }
+        // A WaveSample no key plays (hidden under another one, or left over from editing) is in the layer of
+        // the WaveSamples numbered around it (a layer's WaveSamples are numbered one after the other)
+        {
+            int guess[128] = {};
+            for (int j = 1; j < 128; j++) {
+                if (ws_layer[j] || !r.off(a, I_WS + 2 * j)) continue;
+                int lo = 0, hi = 0;
+                for (int k = j - 1; k > 0 && !lo; k--) lo = ws_layer[k];
+                for (int k = j + 1; k < 128 && !hi; k++) hi = ws_layer[k];
+                guess[j] = lo && hi ? (lo == hi ? lo : 0) : (lo ? lo : hi);
+            }
+            for (int j = 1; j < 128; j++) if (guess[j]) ws_layer[j] = guess[j];
+        }
+        auto layer_folder = [&](int lay) -> fs::path {      // INSTRUMENT / Layer n (name)
+            if (!lay) return folder / "Not in a layer";
+            std::string n = "Layer " + std::to_string(lay);
+            std::string ln = lay_name[lay], squeezed;
+            for (char c : ln) if (c != ' ') squeezed += c;
+            if (!ln.empty() && squeezed != "UNNAMEDLAYER") n += " (" + clean(ln) + ")";
+            return folder / fs::u8path(n);
+        };
         bool any = false;
         for (int j = 1; j < 128; j++) {
             const uint32_t o = r.off(a, I_WS + 2 * j);
@@ -194,10 +223,13 @@ Result export_wavs(const std::vector<uint8_t> &ram, const std::string &dir) {
             w.name = r.name(wa);
             char fn[64];
             snprintf(fn, sizeof fn, "WS%03d ", j);
-            std::string file = fn + clean(w.name) + " (" + (lay ? "L" + std::to_string(lay) + " " : std::string()) +
-                               key_name(w.key_lo) + "-" + key_name(w.key_hi) + (mode == 1 ? ", backward" : "") + ").wav";
+            std::string file = fn + clean(w.name) + " (" + key_name(w.key_lo) + "-" + key_name(w.key_hi) +
+                               (mode == 1 ? ", backward" : "") + ").wav";
             for (char &c : file) if (c == '#') c = 's';          // (C#3 -> Cs3: some tools dislike '#')
-            if (!write_wav((folder / fs::u8path(file)).u8string(), w)) { res.error = "Cannot write " + file; return res; }
+            const fs::path lf = layer_folder(lay);
+            fs::create_directories(lf, ec);
+            if (ec) { res.error = "Cannot create the folder " + lf.u8string(); return res; }
+            if (!write_wav((lf / fs::u8path(file)).u8string(), w)) { res.error = "Cannot write " + file; return res; }
             res.samples++; any = true;
         }
         if (any) res.instruments++;
