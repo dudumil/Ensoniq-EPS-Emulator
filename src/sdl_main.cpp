@@ -2205,8 +2205,8 @@ int main(int argc, char **argv) {
             }
             fill(OX, OY, OW, 1, 0x4a4c51); fill(OX, OY + OH - 1, OW, 1, 0x0b0b0c);
             // title, letter-spaced like "DIGITAL SAMPLING WORKSTATION", with purple rules
-            float tw = ui.width(UiText::TITLE, "Options  -  Audio, MIDI and disks", 3);
-            ui.draw(UiText::TITLE, "Options  -  Audio, MIDI and disks", OX + OW / 2.0f, OY + 18, LEG, 3, 1);
+            float tw = ui.width(UiText::TITLE, "Settings  -  Audio, MIDI and disks", 3);
+            ui.draw(UiText::TITLE, "Settings  -  Audio, MIDI and disks", OX + OW / 2.0f, OY + 18, LEG, 3, 1);
             fill(OX + 36, OY + 30, (int)(OW / 2.0f - tw / 2 - 56), 2, PURPLE);
             fill((int)(OX + OW / 2.0f + tw / 2 + 20), OY + 30, (int)(OW / 2.0f - tw / 2 - 56), 2, PURPLE);
             // sections and rows

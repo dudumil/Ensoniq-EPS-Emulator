@@ -91,11 +91,15 @@ bool mac_menu_init(Uint32 event_type, bool kb) {
         NSMenuItem *colourItem = [[NSMenuItem alloc] initWithTitle:@"Colour" action:nil keyEquivalent:@""];
         [colourItem setSubmenu:colour];
         [view addItem:colourItem];
-        [view addItem:[NSMenuItem separatorItem]];
-        add_item(view, @"Options…", @selector(showOptions:), @",");
         NSMenuItem *viewItem = [[NSMenuItem alloc] initWithTitle:@"View" action:nil keyEquivalent:@""];
         [viewItem setSubmenu:view];
         [bar insertItem:viewItem atIndex:at++];
+
+        NSMenu *settings = [[NSMenu alloc] initWithTitle:@"Settings"];
+        add_item(settings, @"Settings…", @selector(showOptions:), @",");
+        NSMenuItem *settingsItem = [[NSMenuItem alloc] initWithTitle:@"Settings" action:nil keyEquivalent:@""];
+        [settingsItem setSubmenu:settings];
+        [bar insertItem:settingsItem atIndex:at++];
 
         NSMenu *oex = [[NSMenu alloc] initWithTitle:@"OEX"];
         NSMenuItem *oexIt = add_item(oex, @"Output Expander (OEX-6sr)…", @selector(pickTag:), @"x");

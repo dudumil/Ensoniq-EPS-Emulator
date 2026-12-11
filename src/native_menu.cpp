@@ -72,11 +72,10 @@ bool NativeMenu::init(SDL_Window *w, bool kb) {
     }
     (void)screen;                               // (the EPS has only the VFD)
     AppendMenuW(view, MF_POPUP, (UINT_PTR)colour, L"&Colour");
-    AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(view, MF_STRING, OPTIONS, L"&Options...\tCtrl+O");
     screen_menu = screen; colour_menu = colour;
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)file, L"&File");
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)view, L"&View");
+    AppendMenuW(bar, MF_STRING, OPTIONS, L"Setti&ngs");   // the settings page (audio, MIDI, disks): Ctrl+O
     AppendMenuW(bar, MF_STRING, OEX, L"&OEX");          // the Output Expander page (AUX outputs)
     HMENU scsi = CreatePopupMenu(), create = CreatePopupMenu();
     AppendMenuW(scsi, MF_STRING, SCSI_FOLDER, L"Choose Drives &Folder...");
