@@ -12,11 +12,11 @@
 #define FULL_VERSION_STR MAJOR_VERSION_STR "." SUB_VERSION_STR "." RELEASE_NUMBER_STR "." BUILD_NUMBER_STR
 #define VERSION_STR MAJOR_VERSION_STR "." SUB_VERSION_STR "." RELEASE_NUMBER_STR
 
-#define stringPluginName      "EPS-16 Plus Emulator"
-#define stringOriginalFilename "EPS16.vst3"
+#define stringPluginName      "EPS Emulator"
+#define stringOriginalFilename "EPS.vst3"
 #define stringFileDescription stringPluginName
-#define stringCompanyName     "EPS16emu"
+#define stringCompanyName     "EPSemu"
 #define stringCompanyWeb      ""
 #define stringCompanyEmail    ""
-#define stringLegalCopyright  "EPS-16 Plus emulator (personal project)"
+#define stringLegalCopyright  "EPS emulator (personal project)"
 #define stringLegalTrademarks "VST is a trademark of Steinberg Media Technologies GmbH"

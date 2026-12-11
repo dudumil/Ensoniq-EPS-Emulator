@@ -14,6 +14,8 @@
 #include "hfe_image.h"
 #include "settings.h"
 #include "safe_start.h"
+#include "floppy_page.h"
+#include "scsi_page.h"
 #include "display_colours.h"
 #include "faceplate.h"
 #include "hq_scale.h"
@@ -428,6 +430,7 @@ int main(int argc, char **argv) {
     std::string input_wav_path; double input_wav_at = -1;
     double shot_at = -1, quit_at = -1; std::string shot_path;   // testing aids
     bool open_opts_at_start = false, open_oex_at_start = false, open_scsi_at_start = false;
+    std::string open_floppy_at_start, open_scsi_lib_at_start;    // (testing aids: --open-floppy, --open-scsi-library)
     int create_at_start = 0;                                      // (testing aids)
     std::vector<std::pair<double,int>> auto_buttons;
     bool want_export_t = false;
@@ -466,6 +469,8 @@ int main(int argc, char **argv) {
         else if (a == "--open-options") open_opts_at_start = true;
         else if (a == "--open-oex") open_oex_at_start = true;            // (testing aid)
         else if (a == "--open-scsi-drives") open_scsi_at_start = true;   // (testing aid)
+        else if (a == "--open-floppy") open_floppy_at_start = next();     // (testing aid) folder
+        else if (a == "--open-scsi-library") open_scsi_lib_at_start = next();   // (testing aid) folder
         else if (a == "--create-drive") create_at_start = atoi(next().c_str());   // (testing aid) MB
         else if (a == "--export-at") { std::string v = next(); size_t c = v.find(':'); if (c != std::string::npos) { export_at = atof(v.substr(0, c).c_str()); export_dir = v.substr(c + 1); } }   // (testing aid) T:folder
         else if (a == "--press") { double t; int i; if (sscanf(next().c_str(), "%lf:%d", &t, &i) == 2) auto_buttons.push_back({t, i}); }
@@ -674,6 +679,21 @@ int main(int argc, char **argv) {
         return default_scsi_dir();
     };
     if (scsi_from_cfg) { std::string d = scsi_dir_of(cfg); if (!d.empty()) printf("%s", m.scsi.attach_dir(d).c_str()); }
+    // the drives mounted from SCSI > Drive Library (scsi_mount0..7): over what the folder gave
+    auto apply_saved_mounts = [&]() {
+        for (int i = 0; i < 8; i++) {
+            if (i == 3) continue;
+            const std::string &p = cfg.scsi_mount[i];
+            if (p.empty()) continue;
+            if (p == "-") { m.scsi.dev[i].reset(); continue; }
+            ScsiDrive d;
+            if (!scsi_drive_read(p, d)) continue;
+            { auto t = cfg.scsi_type.find(p); scsi_set_type(d, t == cfg.scsi_type.end() ? -1 : t->second); }
+            for (int j = 0; j < 8; j++) if (j != i && m.scsi.dev[j] && m.scsi.dev[j]->path == p) m.scsi.dev[j].reset();
+            m.scsi.attach(i, p, d.type, d.block_size);
+        }
+    };
+    if (scsi_from_cfg) apply_saved_mounts();
     // Ensoniq single files too big for the floppy drive (over 800 KB together) go on a temporary SCSI
     // hard disk, on a free SCSI ID (the one used last time for this, when it is still ours). The EPS
     // looks for SCSI drives when it starts only: one mounted later is found after a reset.
@@ -1033,7 +1053,7 @@ int main(int argc, char **argv) {
     std::vector<std::string> midi_ins, midi_outs;
     NativeMenu nmenu;
     std::string opt_msg, scsi_note;
-    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DAC, O_FAST, O_N };
+    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DAC, O_FAST, O_FLOPDIR, O_LIBDIR, O_LABDIR, O_N };
     static const unsigned BUFS[] = { 32, 64, 128, 256, 512, 1024, 2048 };
     auto out_dev_info = [&](const Settings &st) -> AudioDevice {
         for (auto &d : devices_of(st.audio_api)) if (d.outputs > 0 && (d.name == st.audio_out || (st.audio_out.empty() && d.default_out))) return d;
@@ -1210,6 +1230,16 @@ int main(int argc, char **argv) {
             r[O_NEWSIZE].items.push_back(mb % 1024 == 0 ? std::to_string(mb / 1024) + " GB" : std::to_string(mb) + " MB");
             if (mb == new_mb) r[O_NEWSIZE].sel = (int)r[O_NEWSIZE].items.size() - 1;
         }
+        // folders: the Floppy page's disk images, the Drive Library's drive images, pictures of labels / covers
+        auto folder_row = [&](int row, const char *label, const char *none, const std::string &v) {
+            r[row].label = label;
+            r[row].items.push_back(none);
+            if (!v.empty()) { r[row].items.push_back(v); r[row].sel = 1; }
+            r[row].items.push_back("Choose folder...");
+        };
+        folder_row(O_FLOPDIR, "Floppy disk images", "(not chosen)", edit.floppy_dir);
+        folder_row(O_LIBDIR, "SCSI drive images", "the SCSI drives folder", edit.scsi_library);
+        folder_row(O_LABDIR, "Label pictures / CD covers", "next to the images only", edit.labels_dir);
         r[O_NEWMAKE].label = "New drive";
         int id = new_drive_id();
         r[O_NEWMAKE].items.push_back(id < 0 ? "No free SCSI ID in the folder" : "Create HD" + std::to_string(id) + ".img (formatted)");
@@ -1243,6 +1273,16 @@ int main(int argc, char **argv) {
         case O_MIDIIN: edit.midi_in = x.sel == 0 ? "" : v; edit.midi_in_set = true; break;
         case O_MIDIOUT: edit.midi_out = x.sel == 0 ? "" : v; break;
         case O_NEWSIZE: new_mb = NEW_SIZES[std::clamp(x.sel, 0, (int)NEW_SIZES.size() - 1)]; break;
+        case O_FLOPDIR: case O_LIBDIR: case O_LABDIR: {
+            std::string &v = row == O_FLOPDIR ? edit.floppy_dir : row == O_LIBDIR ? edit.scsi_library : edit.labels_dir;
+            if (x.sel == 0) v.clear();
+            else if (x.sel == (int)x.items.size() - 1) {      // "Choose folder..."
+                std::string d = nmenu.choose_folder_dialog(row == O_FLOPDIR ? "Floppy disk images folder" : row == O_LIBDIR ? "SCSI drive images folder"
+                                                                            : "Folder of label pictures and CD covers");
+                if (!d.empty()) v = d;
+            }
+            break;
+        }
         case O_SCSI:
             if (x.sel == 0) edit.scsi_dir.clear();
             else if (x.sel == (int)x.items.size() - 1) {      // "Choose folder..."
@@ -1261,6 +1301,16 @@ int main(int argc, char **argv) {
         build_rows();
         if (oex_mode) oex_apply = true;        // (the OEX page has no Apply button: done after the events)
     };
+    // the Floppy page (Disk Library) and the SCSI page (Drive Library): one at a time, over the panel
+    FloppyPage fpage;
+    bool floppy_open = false;
+    ScsiPage spage;
+    spage.machine = "EPS";
+    spage.set_types(cfg.scsi_type);
+    fpage.set_labels_folder(cfg.labels_dir);
+    spage.set_labels_folder(cfg.labels_dir);
+    bool scsi_open = false;
+    int mouse_x = -1, mouse_y = -1;
     auto open_options = [&]() {
         for (auto it = dev_cache.begin(); it != dev_cache.end(); ) {
             if (it->first == "asio" && cfg.audio_api == "asio" && audio_active) ++it;   // loading ASIO drivers would stop the stream
@@ -1269,6 +1319,7 @@ int main(int argc, char **argv) {
         edit = cfg;
         midi_ins = midi.in_ports(); midi_outs = midi.out_ports();
         build_rows();
+        scsi_open = floppy_open = false;                // (one page at a time)
         opts_open = true;
         drop_row = -1;
         oex_mode = false;
@@ -1289,6 +1340,7 @@ int main(int argc, char **argv) {
                 for (auto &d : m.scsi.dev) d.reset();
                 std::string d = scsi_dir_of(cfg);
                 if (!d.empty()) m.scsi.attach_dir(d);
+                apply_saved_mounts();
                 scsi_note = "SCSI: " + (d.empty() ? std::string("no folder") : d) + "  (restart the EPS to scan the new drives)";
             }
             if (boot_changed) {           // restart the EPS the new way: no floppy (SCSI boot) or the OS disk in the drive
@@ -1301,6 +1353,11 @@ int main(int argc, char **argv) {
                                                              : "Restarted: booting from the OS disk image");
             }
         }
+        if (fpage.folder() != cfg.floppy_dir && !cfg.floppy_dir.empty()) fpage.set_folder(cfg.floppy_dir);
+        if (!cfg.scsi_library.empty()) { if (spage.folder() != cfg.scsi_library) spage.set_folder(cfg.scsi_library); }
+        else if (spage.folder() != scsi_dir_of(cfg)) spage.set_folder(scsi_dir_of(cfg));
+        fpage.set_labels_folder(cfg.labels_dir);
+        spage.set_labels_folder(cfg.labels_dir);
         midi.apply(cfg.midi_in, cfg.midi_out);
         opt_msg = midi.error.empty() ? "" : midi.error;
         fast_disk = cfg.fast_disk;
@@ -1313,11 +1370,12 @@ int main(int argc, char **argv) {
     struct Sect { const char *title; int col, y; std::vector<int> rows; };
     // sections: title, column, top, rows. (The AUX outputs and the SCSI drives are not here: they
     // have their own menus, OEX and SCSI)
-    const Sect sects[4] = {
+    const Sect sects[5] = {
         { "Audio Outputs", 0, Y0, { O_API, O_OUT, O_RATE, O_BUF, O_MAIN } },
         { "Sampler Input", 1, Y0, { O_IN, O_INL, O_INGAIN } },
         { "MIDI", 1, Y0 + ROW_H * 4 + 6, { O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP } },
-        { "Hardware", 0, Y0 + ROW_H * 6 + 6, { O_DAC, O_FAST, O_BOOT } } };
+        { "Hardware", 0, Y0 + ROW_H * 6 + 6, { O_DAC, O_FAST, O_BOOT } },
+        { "Folders", 1, Y0 + ROW_H * 9 + 12, { O_FLOPDIR, O_LIBDIR, O_LABDIR } } };
     // OEX-6 page (menu OEX): a copy of the Output Expander's top, with the AUX 1 / BUS 2 / BUS 3
     // outputs chosen under their legends. Positions in "photo units" (a 1450 x 645 picture of the box).
     const int XX = 150, XY = 40, XW = 1100, XH = 452;
@@ -1368,7 +1426,7 @@ int main(int argc, char **argv) {
     // window layout: keyboard strip shown or hidden (it is always there while the options are
     // open, they need the room)
     auto apply_layout = [&]() {
-        bool full = show_kb || opts_open || phys.open;
+        bool full = show_kb || opts_open || phys.open || floppy_open || scsi_open;
         int nh = full ? H : STRIP_Y + STATUS_H;
         if (nh == H_cur) return;
         int ww, wh; SDL_GetWindowSize(win, &ww, &wh);
@@ -1515,7 +1573,8 @@ int main(int argc, char **argv) {
         bool fdc_dirty, has_disk, scsi_fitted, drive_busy;
         uint32_t scsi_act = 0, scsi_wr = 0;
         std::string scsi_sum, disk_path;
-        bool want_options = false, want_oex = false, want_scsi_folder = false, want_scsi_mount = false, want_apply = false, want_kb_toggle = false, want_open = false, want_record = false, want_export = false;
+        bool want_options = false, want_oex = false, want_scsi_folder = false, want_scsi_mount = false, want_apply = false, want_kb_toggle = false, want_open = false, want_record = false, want_export = false, want_floppy = false, want_floppy_folder = false, want_scsi_lib = false, want_scsi_lib_folder = false;
+        std::string bus_paths[8];
         {
             // collect the events first: on Windows SDL_PollEvent can block while the window is
             // dragged, and the machine must not stay locked meanwhile
@@ -1541,6 +1600,10 @@ int main(int argc, char **argv) {
                     case NativeMenu::SCSI_FOLDER: want_scsi_folder = true; break;
                     case NativeMenu::SCSI_MOUNT: want_scsi_mount = true; break;
                     case NativeMenu::SCSI_PHYSICAL: phys.open = true; phys.msg.clear(); phys_rescan(); break;
+                    case NativeMenu::FLOPPY_PAGE: if (floppy_open) { floppy_open = false; apply_layout(); } else want_floppy = true; break;
+                    case NativeMenu::FLOPPY_FOLDER: want_floppy_folder = true; break;
+                    case NativeMenu::SCSI_LIBRARY: if (scsi_open) { scsi_open = false; apply_layout(); } else want_scsi_lib = true; break;
+                    case NativeMenu::SCSI_LIB_FOLDER: want_scsi_lib_folder = true; break;
                     case NativeMenu::RECORD_WAV: want_record = true; break;
                     case NativeMenu::EXPORT_WAVS: want_export = true; break;
                     default:
@@ -1553,6 +1616,89 @@ int main(int argc, char **argv) {
                         break;
                     }
                     continue;
+                }
+                // ---- Floppy page: it takes the input
+                if (e.type == SDL_MOUSEMOTION) { mouse_x = e.motion.x; mouse_y = e.motion.y; }
+                // ---- SCSI page (Drive Library): it takes the input
+                if (scsi_open && !job.open && !phys.open) {
+                    if (e.type == SDL_KEYDOWN) {
+                        SDL_Keycode kc = e.key.keysym.sym;
+                        const bool ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
+                        if (kc == SDLK_ESCAPE && spage.chooser_open()) spage.close_chooser();
+                        else if (kc == SDLK_ESCAPE || (kc == SDLK_d && ctrl)) { scsi_open = false; apply_layout(); if (kc == SDLK_d && !(e.key.keysym.mod & KMOD_SHIFT)) want_floppy = true; }
+                        else spage.key(kc);
+                    } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+                        std::string pth; int sid = -1;
+                        switch (spage.click(e.button.x, e.button.y, pth, sid)) {
+                        case ScsiPage::MOUNT: {
+                            if (!lk.owns_lock()) lk.lock();
+                            ScsiDrive d;
+                            if (!scsi_drive_read(pth, d)) { status = "Cannot read " + pth; status_t = SDL_GetTicks(); break; }
+                            {   // the kind chosen in "Mount as" (kept for this image)
+                                const int mt = spage.mount_type();
+                                if (mt < 0) cfg.scsi_type.erase(pth); else cfg.scsi_type[pth] = mt;
+                                spage.set_types(cfg.scsi_type);
+                                scsi_set_type(d, mt);
+                            }
+                            for (int j = 0; j < 8; j++)
+                                if (j != sid && m.scsi.dev[j] && m.scsi.dev[j]->path == pth) { m.scsi.dev[j].reset(); cfg.scsi_mount[j] = "-"; }
+                            const std::string before = m.scsi.dev[sid] ? m.scsi.dev[sid]->path : std::string();
+                            if (m.scsi.attach(sid, pth, d.type, d.block_size)) {
+                                cfg.scsi_mount[sid] = pth; cfg.save();
+                                status = d.kind_name + " " + (d.id.empty() ? d.file : "\"" + d.id + "\"") + " on SCSI ID " + std::to_string(sid) +
+                                         (before.empty() ? "" : " (in place of " + std::filesystem::u8path(before).filename().u8string() + ")") +
+                                         ": reset the EPS (File > Reset) for it to find the drive";
+                            } else status = "Cannot mount " + d.file + (m.scsi.attach_error.empty() ? "" : ": " + m.scsi.attach_error);
+                            status_t = SDL_GetTicks();
+                            break;
+                        }
+                        case ScsiPage::UNMOUNT:
+                            if (!lk.owns_lock()) lk.lock();
+                            if (sid >= 0 && sid < 8 && m.scsi.dev[sid]) {
+                                status = "SCSI ID " + std::to_string(sid) + " unmounted: " + std::filesystem::u8path(m.scsi.dev[sid]->path).filename().u8string();
+                                status_t = SDL_GetTicks();
+                                m.scsi.dev[sid].reset();
+                                cfg.scsi_mount[sid] = "-"; cfg.save();
+                            }
+                            break;
+                        case ScsiPage::CHOOSE_FOLDER: want_scsi_lib_folder = true; break;
+                        case ScsiPage::CLOSE: scsi_open = false; apply_layout(); break;
+                        default: break;
+                        }
+                    } else if (e.type == SDL_MOUSEWHEEL) spage.wheel(e.wheel.y);
+                    if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP ||
+                        e.type == SDL_MOUSEWHEEL || e.type == SDL_MOUSEMOTION || e.type == SDL_TEXTINPUT) continue;
+                }
+                if (floppy_open && !job.open && !phys.open) {
+                    if (e.type == SDL_KEYDOWN) {
+                        SDL_Keycode kc = e.key.keysym.sym;
+                        if (kc == SDLK_ESCAPE || (kc == SDLK_d && (e.key.keysym.mod & KMOD_CTRL))) { floppy_open = false; apply_layout(); if (kc == SDLK_d && (e.key.keysym.mod & KMOD_SHIFT)) want_scsi_lib = true; }
+                        else fpage.key(kc);
+                    } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+                        std::string pth;
+                        switch (fpage.click(e.button.x, e.button.y, pth)) {
+                        case FloppyPage::INSERT: {
+                            if (!lk.owns_lock()) lk.lock();
+                            FloppyDisk fd;
+                            open_image(pth);
+                            if (floppy_read(pth, fd) && m.fdc.has_disk()) {
+                                status = "Disk " + (fd.id.empty() ? std::string() : "\"" + fd.id + "\" ") + "in the drive (" + fd.file + "): press LOAD to load from it";
+                                status_t = SDL_GetTicks();
+                            }
+                            floppy_open = false; apply_layout();
+                            break;
+                        }
+                        case FloppyPage::CHOOSE_FOLDER: want_floppy_folder = true; break;
+                        case FloppyPage::EJECT:
+                            if (!lk.owns_lock()) lk.lock();
+                            save_disk(); m.eject_disk(); status = "Disk ejected"; status_t = SDL_GetTicks();
+                            break;
+                        case FloppyPage::CLOSE: floppy_open = false; apply_layout(); break;
+                        default: break;
+                        }
+                    } else if (e.type == SDL_MOUSEWHEEL) fpage.wheel(e.wheel.y);
+                    if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP ||
+                        e.type == SDL_MOUSEWHEEL || e.type == SDL_MOUSEMOTION || e.type == SDL_TEXTINPUT) continue;
                 }
                 // ---- SCSI windows (progress of a new drive, drives list): they take the input
                 if (job.open || phys.open) {
@@ -1776,6 +1922,7 @@ int main(int argc, char **argv) {
                     }
                     if (down && (e.key.keysym.mod & KMOD_CTRL)) {
                         if (kc == SDLK_o) want_options = true;
+                        if (kc == SDLK_d) { if (e.key.keysym.mod & KMOD_SHIFT) want_scsi_lib = true; else want_floppy = true; }   // the Floppy page / SCSI > Drive Library
                         if (kc == SDLK_x && (e.key.keysym.mod & KMOD_SHIFT)) want_oex = true;   // the OEX page
                         if (kc == SDLK_w) want_record = true;
                         if (kc == SDLK_e) { save_disk(); m.eject_disk(); status = "Disk ejected"; status_t = SDL_GetTicks(); }   // (Ctrl+Shift+E)
@@ -1827,6 +1974,7 @@ int main(int argc, char **argv) {
             if (quit_at >= 0 && emu_t >= quit_at) quit = true;
             pv = m.panel;
             fdc_dirty = m.fdc.dirty; has_disk = m.fdc.has_disk(); scsi_fitted = m.scsi_fitted; disk_path = m.fdc.path;
+            for (int i = 0; i < 8; i++) bus_paths[i] = m.scsi.dev[i] ? m.scsi.dev[i]->path : std::string();
             drive_busy = m.fdc.motor_on(); scsi_act = m.scsi.activity.load(std::memory_order_relaxed);
             scsi_wr = m.scsi.writes.load(std::memory_order_relaxed);
             m.in_peak = 0;
@@ -1838,10 +1986,33 @@ int main(int argc, char **argv) {
             if (open_opts_at_start) { open_opts_at_start = false; open_options(); apply_layout(); }
             if (open_oex_at_start) { open_oex_at_start = false; open_oex(); apply_layout(); }
             if (open_scsi_at_start) { open_scsi_at_start = false; phys.open = true; phys_rescan(); apply_layout(); }
+            if (!open_scsi_lib_at_start.empty()) { spage.set_folder(open_scsi_lib_at_start); open_scsi_lib_at_start.clear(); scsi_open = true; apply_layout(); }
+            if (!open_floppy_at_start.empty()) { fpage.set_folder(open_floppy_at_start); open_floppy_at_start.clear(); floppy_open = true; apply_layout(); }
             if (create_at_start) { create_drive((unsigned)create_at_start); create_at_start = 0; }
         }
         if (want_options) { open_options(); oex_mode = false; }   // enumerates devices: done with the machine unlocked
         if (want_oex) open_oex();
+        if (want_floppy_folder) {              // Floppy > Choose Disks Folder
+            std::string d = nmenu.choose_folder_dialog("Folder with your floppy disk images (.img, .ede, .eda, .hfe)");
+            if (!d.empty()) { cfg.floppy_dir = d; cfg.save(); fpage.set_folder(d); want_floppy = true; }
+        }
+        if (want_scsi_lib_folder) {            // SCSI > Choose Library Folder
+            std::string d = nmenu.choose_folder_dialog("Folder with your SCSI drive images (hard disks, CD-ROMs, Zip, Jaz, SyQuest, MO)");
+            if (!d.empty()) { cfg.scsi_library = d; cfg.save(); spage.set_folder(d); want_scsi_lib = true; }
+        }
+        if (want_scsi_lib) {                   // SCSI > Drive Library
+            const std::string d = cfg.scsi_library.empty() ? scsi_dir_of(cfg) : cfg.scsi_library;
+            if (spage.folder() != d) spage.set_folder(d);
+            if (opts_open) opts_open = false;
+            phys.open = false; floppy_open = false;
+            scsi_open = true; apply_layout();
+        }
+        if (want_floppy) {                     // Floppy > Disk Library
+            if (fpage.folder() != cfg.floppy_dir) fpage.set_folder(cfg.floppy_dir);
+            if (opts_open) opts_open = false;
+            phys.open = false; scsi_open = false;
+            floppy_open = true; apply_layout();
+        }
         if (want_scsi_folder) {                // SCSI > Choose Drives Folder (the dialog runs with the machine unlocked)
             std::string d = nmenu.choose_folder_dialog("SCSI drive images folder (HD0.img, CD5.iso ...)");
             if (!d.empty()) {
@@ -2382,6 +2553,12 @@ int main(int argc, char **argv) {
             }
         }
 
+        if (scsi_open) {
+            spage.draw(R, ui, SDL_Rect{ 24, 16, W - 48, H_cur - 32 }, bus_paths, 3, display_colour(cfg.colour).accent, mouse_x, mouse_y);
+        }
+        if (floppy_open) {
+            fpage.draw(R, ui, SDL_Rect{ 24, 16, W - 48, H_cur - 32 }, has_disk ? disk_path : std::string(), display_colour(cfg.colour).accent, mouse_x, mouse_y);
+        }
         if (shot_at == -2) {
             int ow, oh; SDL_GetRendererOutputSize(R, &ow, &oh);      // (the window's real pixels)
             SDL_Surface *sf = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);

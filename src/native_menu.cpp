@@ -77,7 +77,14 @@ bool NativeMenu::init(SDL_Window *w, bool kb) {
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)view, L"&View");
     AppendMenuW(bar, MF_STRING, OPTIONS, L"Setti&ngs");   // the settings page (audio, MIDI, disks): Ctrl+O
     AppendMenuW(bar, MF_STRING, OEX, L"&OEX");          // the Output Expander page (AUX outputs)
+    HMENU floppy = CreatePopupMenu();
+    AppendMenuW(floppy, MF_STRING, FLOPPY_PAGE, L"&Disk Library...\tCtrl+D");
+    AppendMenuW(floppy, MF_STRING, FLOPPY_FOLDER, L"Choose Disks &Folder...");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)floppy, L"F&loppy");
     HMENU scsi = CreatePopupMenu(), create = CreatePopupMenu();
+    AppendMenuW(scsi, MF_STRING, SCSI_LIBRARY, L"Drive &Library...\tCtrl+Shift+D");
+    AppendMenuW(scsi, MF_STRING, SCSI_LIB_FOLDER, L"Choose Library F&older...");
+    AppendMenuW(scsi, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(scsi, MF_STRING, SCSI_FOLDER, L"Choose Drives &Folder...");
     AppendMenuW(scsi, MF_STRING, SCSI_MOUNT, L"&Mount Drive Image...");
     for (int i = 0; i < N_NEW_DRIVE_MB; i++) {
@@ -105,7 +112,7 @@ NativeMenu::Cmd NativeMenu::command(const SDL_Event &e) const {
     if (id >= OPEN_DISK && id <= OEX) return (Cmd)id;
     if (id == SCREEN_VFD || id == SCREEN_LCD) return (Cmd)id;
     if (id >= SCSI_FOLDER && id <= SCSI_PHYSICAL) return (Cmd)id;
-    if (id == EXPORT_WAVS) return (Cmd)id;
+    if (id == EXPORT_WAVS || id == FLOPPY_PAGE || id == FLOPPY_FOLDER || id == SCSI_LIBRARY || id == SCSI_LIB_FOLDER) return (Cmd)id;
     if (id >= SCSI_CREATE_0 && id < SCSI_CREATE_0 + N_NEW_DRIVE_MB) return (Cmd)id;
     if (id >= COLOUR_0 && id < COLOUR_0 + N_DISPLAY_COLOURS) return (Cmd)id;
     return NONE;

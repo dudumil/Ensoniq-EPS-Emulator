@@ -9,6 +9,8 @@ class NativeMenu {
 public:
     enum Cmd { NONE = 0, OPEN_DISK, EJECT_DISK, SAVE_DISK, RESET, EXIT, TOGGLE_KEYBOARD, OPTIONS, RECORD_WAV, OEX,
                EXPORT_WAVS = 13,                                 // File > Export Samples to WAV
+               FLOPPY_PAGE = 14, FLOPPY_FOLDER = 15,             // menu Floppy
+               SCSI_LIBRARY = 16, SCSI_LIB_FOLDER = 17,          // SCSI > Drive Library, Choose Library Folder
                SCSI_FOLDER = 10, SCSI_MOUNT, SCSI_PHYSICAL,      // menu SCSI
                SCREEN_VFD = 20, SCREEN_LCD = 21,
                SCSI_CREATE_0 = 50, SCSI_CREATE_LAST = 50 + 15,   // SCSI > Create Formatted Drive: + index in NEW_DRIVE_MB

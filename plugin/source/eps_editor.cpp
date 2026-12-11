@@ -1,6 +1,11 @@
 #include "display_colours.h"
-#include "eps16_editor.h"
+#include "eps_editor.h"
 #include "efe_disk.h"
+#include "floppy_page.h"
+#include "scsi_page.h"
+#include "ui_text.h"
+#include <SDL.h>
+#include <new>
 #include "vstgui/lib/platform/iplatformbitmap.h"
 #include "vstgui/lib/cfileselector.h"
 #include <cstring>
@@ -11,7 +16,7 @@
 #include <functional>
 #include <filesystem>
 
-namespace Eps16Vst {
+namespace EpsVst {
 
 using namespace VSTGUI;
 
@@ -134,7 +139,7 @@ public:
         CPoint p = to_px(e.mousePosition);
         RackUI &ui = off->ui();
         int bi = ui.button_at((int)p.x, (int)p.y);
-        Eps16Engine &eng = plug->engine();
+        EpsEngine &eng = plug->engine();
         if (!e.buttonState.isLeft()) {
             // right click on an arrow = both arrows: the OS jumps to the middle of the range
             if (e.buttonState.isRight() && (bi == 10 || bi == 11)) {
@@ -158,7 +163,7 @@ public:
         if (drag) { drag_to(to_px(e.mousePosition)); e.consumed = true; }
     }
     void onMouseUpEvent(MouseUpEvent &e) override {
-        Eps16Engine &eng = plug->engine();
+        EpsEngine &eng = plug->engine();
         if (power_held) {
             power_held = false;
             if (now_ms() - power_t >= 700) eng.power_reset();
@@ -199,7 +204,7 @@ private:
         double v = 1.0 - (p.y - s.y) / s.h;
         v = v < 0 ? 0 : v > 1 ? 1 : v;
         if (drag == 1) plug->edit_volume(v), plug->engine().analog(Eps16::AN_VOLUME, (uint16_t)(v * 1023));
-        else { data = v; plug->engine().analog(Eps16::AN_DATA, (uint16_t)(8 + v * (1015 - 8))); }   // (as in sdl_main)
+        else { data = v; plug->engine().analog(Eps16::AN_DATA, (uint16_t)(8 + v * (1015 - 8))); }   // (as the stand-alone program, see ctl_raw in sdl_main)
     }
     void copy_pixels(int x0, int y0, int cw, int ch) {
         auto pb = bmp->getPlatformBitmap();
@@ -239,6 +244,223 @@ private:
     uint32_t seen_scsi = 0, seen_scsiw = 0, scsi_t = 0;
 };
 
+// ------------------------------------------------------------------ tabs
+class TabBar : public CView {
+public:
+    TabBar(const CRect &r, std::function<void(int)> f) : CView(r), pick(std::move(f)) {}
+    void set(int t) { if (t != sel) { sel = t; invalid(); } }
+    void set_accent(uint32_t a) { if (a != accent) { accent = a; invalid(); } }
+    void draw(CDrawContext *ctx) override {
+        const CRect v = getViewSize();
+        ctx->setFillColor(CColor(24, 25, 28));
+        ctx->drawRect(v, kDrawFilled);
+        const double tw = std::min(150.0, v.getWidth() / 3.2), h = v.getHeight();
+        auto font = makeOwned<CFontDesc>(*kNormalFont);
+        font->setSize(std::max(9.0, h * 0.42));
+        ctx->setFont(font);
+        for (int i = 0; i < 3; i++) {
+            CRect r(v.left + 8 + i * (tw + 4), v.top + 3, v.left + 8 + i * (tw + 4) + tw, v.bottom);
+            const bool on = i == sel, hov = i == hover;
+            ctx->setFillColor(on ? CColor(47, 49, 54) : hov ? CColor(36, 38, 42) : CColor(30, 31, 35));
+            ctx->drawRect(r, kDrawFilled);
+            if (on) {
+                ctx->setFillColor(CColor((accent >> 16) & 255, (accent >> 8) & 255, accent & 255));
+                ctx->drawRect(CRect(r.left, r.top, r.right, r.top + std::max(2.0, h * 0.08)), kDrawFilled);
+            }
+            ctx->setFontColor(on ? CColor(235, 238, 242) : CColor(150, 154, 160));
+            ctx->drawString(NAMES[i], r, kCenterText, true);
+        }
+        setDirty(false);
+    }
+    void onMouseDownEvent(MouseDownEvent &e) override {
+        const int t = tab_at(e.mousePosition);
+        if (t >= 0 && pick) pick(t);
+        e.consumed = true;
+    }
+    void onMouseMoveEvent(MouseMoveEvent &e) override { const int t = tab_at(e.mousePosition); if (t != hover) { hover = t; invalid(); } }
+    void onMouseExitEvent(MouseExitEvent &e) override { if (hover >= 0) { hover = -1; invalid(); } e.consumed = true; }
+private:
+    int tab_at(CPoint p) const {
+        const CRect v = getViewSize();
+        const double tw = std::min(150.0, v.getWidth() / 3.2);
+        for (int i = 0; i < 3; i++) if (p.x >= v.left + 8 + i * (tw + 4) && p.x < v.left + 8 + i * (tw + 4) + tw) return i;
+        return -1;
+    }
+    static constexpr const char *NAMES[3] = { "Panel", "Floppy disks", "SCSI drives" };
+    std::function<void(int)> pick;
+    int sel = 0, hover = -1;
+    uint32_t accent = 0x3fa9f5;
+};
+
+// ------------------------------------------------------------------ the Floppy and SCSI pages
+// The stand-alone program's pages, drawn off screen (1400 units wide, as its window) and shown as a bitmap.
+class PageView : public CView {
+public:
+    static constexpr int LW = 1400;           // the page's width in its own units
+    PageView(const CRect &r, Plugin *p, Editor *e) : CView(r), plug(p), ed(e) { sp.machine = "EPS"; }
+    ~PageView() override { drop_renderer(); }
+    void set_tab(int t) { tab = t; dirty = true; }
+    void set_resolution(int px) {
+        px = std::min(px, 2000);                      // (the software renderer draws the whole page each time)
+        const CRect r = getViewSize();
+        if (px == pw && rend) return;
+        drop_renderer();
+        pw = px; ph = std::max(1, (int)std::lround(px * r.getHeight() / r.getWidth()));
+        surface = SDL_CreateRGBSurfaceWithFormat(0, pw, ph, 32, SDL_PIXELFORMAT_ARGB8888);
+        if (surface) rend = SDL_CreateSoftwareRenderer(surface);
+        if (rend) { SDL_SetRenderDrawBlendMode(rend, SDL_BLENDMODE_BLEND); if (!ui.init(rend)) { SDL_DestroyRenderer(rend); rend = nullptr; } }
+        bmp = makeOwned<CBitmap>(CPoint(r.getWidth(), r.getHeight()), (double)pw / r.getWidth());
+        dirty = true;
+    }
+    int resolution() const { return pw; }
+    void place(const CRect &r) {
+        setViewSize(r); setMouseableArea(r);
+        if (bmp) bmp = makeOwned<CBitmap>(CPoint(r.getWidth(), r.getHeight()), (double)pw / r.getWidth());
+        dirty = true; invalid();
+    }
+    // the folders (the project's choice, else the stand-alone program's), the bus, the drive: drawn again when needed
+    void update(const EngineSnapshot &snap) {
+        if (!rend || !isVisible()) return;
+        const EpsEngine::Folders f = plug->engine().folders();
+        const std::string fd = !plug->floppy_folder.empty() ? plug->floppy_folder : f.floppy;
+        const std::string sd = !plug->scsi_folder.empty() ? plug->scsi_folder : !f.scsi_library.empty() ? f.scsi_library : f.scsi_drives;
+        if (tab == 1 && fp.folder() != fd && !fd.empty()) fp.set_folder(fd);
+        if (tab == 2 && sp.folder() != sd && !sd.empty()) sp.set_folder(sd);
+        fp.set_labels_folder(f.labels); sp.set_labels_folder(f.labels);
+        std::map<std::string, int> types = f.scsi_type;
+        const std::vector<int> ty = plug->engine().scsi_types();
+        for (int i = 0; i < 8 && i < (int)ty.size(); i++) if (!snap.bus[i].empty()) { if (ty[i] >= 0) types[snap.bus[i]] = ty[i]; else types.erase(snap.bus[i]); }
+        sp.set_types(types);
+        std::string key = std::to_string(tab) + "|" + snap.floppy;
+        for (auto &b : snap.bus) key += "|" + b;
+        const uint32_t t = now_ms();
+        if (key != last_key || t - drawn_at > 400) dirty = true;     // (and now and then: the scans, the cards' pictures)
+        if (!dirty) return;
+        last_key = key; drawn_at = t; dirty = false;
+        render(snap);
+    }
+    void draw(CDrawContext *ctx) override { if (bmp) bmp->draw(ctx, getViewSize()); setDirty(false); }
+
+    void onMouseDownEvent(MouseDownEvent &e) override {
+        e.consumed = true;
+        if (!e.buttonState.isLeft()) return;
+        const CPoint p = to_page(e.mousePosition);
+        EpsEngine &eng = plug->engine();
+        if (tab == 1) {
+            std::string path;
+            switch (fp.click((int)p.x, (int)p.y, path)) {
+            case FloppyPage::INSERT: eng.insert_disk(path); break;
+            case FloppyPage::EJECT: eng.eject_disk(); break;
+            case FloppyPage::CLOSE: if (on_close) on_close(); break;
+            case FloppyPage::CHOOSE_FOLDER: choose_folder(true); break;
+            default: break;
+            }
+        } else if (tab == 2) {
+            std::string path; int id = -1;
+            switch (sp.click((int)p.x, (int)p.y, path, id)) {
+            case ScsiPage::MOUNT: eng.mount_scsi(id, path, sp.mount_type()); break;
+            case ScsiPage::UNMOUNT: eng.unmount_scsi(id); break;
+            case ScsiPage::CLOSE: if (on_close) on_close(); break;
+            case ScsiPage::CHOOSE_FOLDER: choose_folder(false); break;
+            default: break;
+            }
+        }
+        dirty = true;
+    }
+    void onMouseMoveEvent(MouseMoveEvent &e) override {
+        const CPoint p = to_page(e.mousePosition);
+        if ((int)p.x != mx || (int)p.y != my) { mx = (int)p.x; my = (int)p.y; dirty = true; }
+    }
+    void onMouseExitEvent(MouseExitEvent &e) override { mx = my = -1; dirty = true; e.consumed = true; }
+    void onMouseWheelEvent(MouseWheelEvent &e) override {
+        if (e.deltaY == 0) return;
+        const int dy = e.deltaY > 0 ? 1 : -1;
+        if (tab == 1) fp.wheel(dy); else if (tab == 2) sp.wheel(dy);
+        dirty = true; e.consumed = true;
+    }
+    std::function<void()> on_close;
+
+private:
+    CPoint to_page(CPoint where) const {
+        const CRect v = getViewSize();
+        const double k = LW / v.getWidth();
+        return CPoint((where.x - v.left) * k, (where.y - v.top) * k);
+    }
+    int page_h() const { return (int)std::lround(ph * (double)LW / pw); }
+    void choose_folder(bool floppy) {
+        CFrame *frame = getFrame();
+        CNewFileSelector *sel = frame ? CNewFileSelector::create(frame, CNewFileSelector::kSelectDirectory) : nullptr;
+        if (!sel) return;
+        sel->setTitle(floppy ? "Floppy disk images folder" : "SCSI drive images folder");
+        Plugin *pl = plug;
+        sel->run([pl, floppy](CNewFileSelector *fs) {
+            if (fs->getNumSelectedFiles() < 1) return;
+            if (const char *d = fs->getSelectedFile(0)) (floppy ? pl->floppy_folder : pl->scsi_folder) = d;
+        });
+        sel->forget();
+        dirty = true;
+    }
+    void render(const EngineSnapshot &snap) {
+        const float sc = (float)pw / LW;
+        SDL_RenderSetScale(rend, 1, 1);
+        SDL_SetRenderDrawBlendMode(rend, SDL_BLENDMODE_NONE);
+        SDL_SetRenderDrawColor(rend, 0x1e, 0x1f, 0x22, 255);
+        SDL_RenderClear(rend);
+        SDL_SetRenderDrawBlendMode(rend, SDL_BLENDMODE_BLEND);
+        SDL_RenderSetScale(rend, sc, sc);
+        const uint32_t accent = display_colour(plug->engine().colour()).accent;
+        const SDL_Rect area{ 24, 12, LW - 48, page_h() - 24 };
+        if (tab == 1) fp.draw(rend, ui, area, snap.floppy, accent, mx, my);
+        else if (tab == 2) sp.draw(rend, ui, area, snap.bus, 3, accent, mx, my);
+        SDL_RenderPresent(rend);
+        // into the bitmap
+        auto pb = bmp ? bmp->getPlatformBitmap() : nullptr;
+        if (!pb) return;
+        auto acc = pb->lockPixels(true);
+        if (!acc) return;
+        uint8_t *dst = acc->getAddress();
+        const uint32_t bpr = acc->getBytesPerRow();
+        const int w = std::min<int>(pw, (int)pb->getSize().x), h = std::min<int>(ph, (int)pb->getSize().y);
+        const auto fmt = acc->getPixelFormat();
+        for (int y = 0; y < h; y++) {
+            const uint32_t *src = (const uint32_t *)((const uint8_t *)surface->pixels + (size_t)y * surface->pitch);
+            uint8_t *d = dst + (size_t)y * bpr;
+            for (int x = 0; x < w; x++, d += 4) {
+                const uint32_t c = src[x];
+                const uint8_t r = (uint8_t)(c >> 16), g = (uint8_t)(c >> 8), b = (uint8_t)c, a = 255;
+                switch (fmt) {
+                case IPlatformBitmapPixelAccess::kARGB: d[0] = a; d[1] = r; d[2] = g; d[3] = b; break;
+                case IPlatformBitmapPixelAccess::kRGBA: d[0] = r; d[1] = g; d[2] = b; d[3] = a; break;
+                case IPlatformBitmapPixelAccess::kABGR: d[0] = a; d[1] = b; d[2] = g; d[3] = r; break;
+                case IPlatformBitmapPixelAccess::kBGRA: d[0] = b; d[1] = g; d[2] = r; d[3] = a; break;
+                }
+            }
+        }
+        acc = nullptr;
+        invalid();
+    }
+    void drop_renderer() {
+        if (rend) { fp.release_textures(); sp.release_textures(); }
+        ui.~UiText(); new (&ui) UiText();
+        if (rend) SDL_DestroyRenderer(rend);
+        if (surface) SDL_FreeSurface(surface);
+        rend = nullptr; surface = nullptr;
+    }
+
+    Plugin *plug;
+    Editor *ed;
+    FloppyPage fp;
+    ScsiPage sp;
+    UiText ui;
+    SDL_Surface *surface = nullptr;
+    SDL_Renderer *rend = nullptr;
+    SharedPointer<CBitmap> bmp;
+    int tab = 0, pw = 0, ph = 0, mx = -1, my = -1;
+    bool dirty = true;
+    std::string last_key;
+    uint32_t drawn_at = 0;
+};
+
 // ------------------------------------------------------------------ editor
 
 static int rack_height() {
@@ -247,8 +469,9 @@ static int rack_height() {
     return h;
 }
 
-// sizes: the panel's proportions, from half to three times the default width
-static int height_for(int w) { return (int)std::lround(w * (double)rack_height() / Editor::W); }
+// sizes: the tabs and the panel, in the panel's proportions, from half to three times the default width
+static int total_height() { return rack_height() + Editor::BAR; }
+static int height_for(int w) { return (int)std::lround(w * (double)total_height() / Editor::W); }
 static int clamp_width(int w) { return std::clamp(w, Editor::W / 2, Editor::W * 3); }
 
 Editor::Editor(Plugin *p) : VSTGUIEditor(p), plug(p) {
@@ -264,8 +487,8 @@ tresult PLUGIN_API Editor::checkSizeConstraint(ViewRect *r) {
     // the side that moved the most decides the size; the other follows the panel's proportions
     const ViewRect cur = getRect();
     int w = r->getWidth(), h = r->getHeight();
-    if (std::abs(h - cur.getHeight()) * W > std::abs(w - cur.getWidth()) * rack_height())
-        w = (int)std::lround(h * (double)W / rack_height());
+    if (std::abs(h - cur.getHeight()) * W > std::abs(w - cur.getWidth()) * total_height())
+        w = (int)std::lround(h * (double)W / total_height());
     w = clamp_width(w);
     r->right = r->left + w; r->bottom = r->top + height_for(w);
     return kResultTrue;
@@ -281,10 +504,13 @@ tresult PLUGIN_API Editor::onSize(ViewRect *r) {
 // redrawn at the new size a moment after the last change
 void Editor::layout(int fw, int fh) {
     if (!rack || fw <= 0 || fh <= 0) return;
-    const double s = std::min(fw / (double)W, fh / (double)rack_height());
-    const double w = W * s, h = rack_height() * s;
-    const CRect rr((fw - w) / 2, (fh - h) / 2, (fw + w) / 2, (fh + h) / 2);
+    const double s = std::min(fw / (double)W, fh / (double)total_height());
+    const double w = W * s, h = total_height() * s, bar = BAR * s;
+    const double x0 = (fw - w) / 2, y0 = (fh - h) / 2;
+    if (tabs) { CRect tr(x0, y0, x0 + w, y0 + bar); tabs->setViewSize(tr); tabs->setMouseableArea(tr); tabs->invalid(); }
+    const CRect rr(x0, y0 + bar, x0 + w, y0 + h);
     rack->place(rr);
+    if (page) page->place(rr);
     if (status) { CRect st(rr.left + 10, rr.bottom - 30, rr.right - 10, rr.bottom - 8); status->setViewSize(st); status->setMouseableArea(st); }
     plug->editor_width = (int)std::lround(w);
     want_px = render_px_for(w);
@@ -304,7 +530,8 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
     frame->setBackgroundColor(CColor(12, 13, 14));
     frame->open(parent, type);
 
-    rack = new RackView(CRect(0, 0, fw, height_for(fw)), plug, render_px_for(fw));
+    const int bar = (int)std::lround(BAR * fw / (double)W);
+    rack = new RackView(CRect(0, bar, fw, height_for(fw)), plug, render_px_for(fw));
     // a click on the drive slot opens a file chooser (dropping files on the panel works too, where
     // the host passes drops on to plug-ins)
     rack->on_drive = [this]() {
@@ -313,7 +540,7 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
         sel->setTitle("Put a disk image or instrument files in the drive");
         sel->setAllowMultiFileSelection(true);
         sel->addFileExtension(CFileExtension("Disk images and instruments", "img"));
-        sel->addFileExtension(CFileExtension("Giebler disk image (EPS / EPS-16 Plus / ASR)", "ede"));
+        sel->addFileExtension(CFileExtension("Giebler disk image (EPS / EPS / ASR)", "ede"));
         sel->addFileExtension(CFileExtension("Giebler disk image (ASR-10 HD)", "eda"));
         sel->addFileExtension(CFileExtension("HxC floppy image", "hfe"));
         sel->addFileExtension(CFileExtension("Ensoniq instrument file", "efe"));
@@ -328,6 +555,14 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
         sel->forget();
     };
     frame->addView(rack);
+    // the Floppy and SCSI pages (in place of the panel), and the tabs that choose
+    page = new PageView(CRect(0, bar, fw, height_for(fw)), plug, this);
+    page->set_resolution(render_px_for(fw));
+    page->on_close = [this]() { show_tab(0); };
+    page->setVisible(false);
+    frame->addView(page);
+    tabs = new TabBar(CRect(0, 0, fw, bar), [this](int t) { show_tab(t); });
+    frame->addView(tabs);
 
     // messages (disk inserted, errors...) appear for a few seconds over the bottom of the panel
     status = new CTextLabel(CRect(10, rack_height() - 30, W - 10, rack_height() - 8), "");
@@ -342,6 +577,7 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
 
     layout(fw, fh);
     want_px = 0;
+    show_tab(plug->editor_tab);
     timer = makeOwned<CVSTGUITimer>([this](CVSTGUITimer *) { tick(); }, 33, true);
     tick();
     return true;
@@ -350,18 +586,32 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
 void PLUGIN_API Editor::close() {
     if (timer) { timer->stop(); timer = nullptr; }
     if (frame) { frame->forget(); frame = nullptr; }
-    rack = nullptr; status = nullptr;
+    rack = nullptr; status = nullptr; page = nullptr; tabs = nullptr;
+}
+
+void Editor::show_tab(int t) {
+    if (!rack || !page || !tabs) return;
+    t = std::clamp(t, 0, 2);
+    plug->editor_tab = t;
+    tabs->set(t);
+    rack->setVisible(t == 0);
+    page->setVisible(t != 0);
+    page->set_tab(t);
+    if (t == 0) rack->invalid();
 }
 
 void Editor::tick() {
     if (!rack) return;
     if (want_px && now_ms() - resized_at > 200) {           // (resizing has stopped)
         if (std::abs(want_px - rack->resolution()) > rack->resolution() / 20) rack->set_resolution(want_px);
+        if (page && page->resolution() != std::min(want_px, 2000)) page->set_resolution(want_px);
         want_px = 0;
     }
-    if (++settings_ticks >= 60) { settings_ticks = 0; plug->engine().check_settings(); plug->engine().flash_tick(); }   // ~2 s
+    if (++settings_ticks >= 60) { settings_ticks = 0; plug->engine().check_settings(); }   // ~2 s
     EngineSnapshot s = plug->engine().snapshot();
-    rack->update(s);
+    if (tabs) tabs->set_accent(display_colour(plug->engine().colour()).accent);
+    if (rack->isVisible()) rack->update(s);
+    if (page && page->isVisible()) page->update(s);
     const std::string &err = plug->engine().error();
     if (status && !err.empty()) {                   // the machine could not start: say why, for good
         if (!status->isVisible() || status->getText() != err.c_str()) { status->setText(err.c_str()); status->setVisible(true); }
@@ -373,4 +623,4 @@ void Editor::tick() {
 
 void Editor::valueChanged(CControl *) {}
 
-} // namespace Eps16Vst
+} // namespace EpsVst

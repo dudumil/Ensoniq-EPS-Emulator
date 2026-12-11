@@ -1,4 +1,4 @@
-// Minimal offline VST3 host for testing the EPS-16 Plus plug-in: loads the bundle, runs it for N
+// Minimal offline VST3 host for testing the EPS plug-in: loads the bundle, runs it for N
 // seconds at 44.1 kHz in 256-frame blocks, optionally sends notes, writes the Main output to a WAV
 // and prints the real-time factor.
 #include "public.sdk/source/vst/hosting/module.h"

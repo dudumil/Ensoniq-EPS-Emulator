@@ -109,7 +109,19 @@ bool mac_menu_init(Uint32 event_type, bool kb) {
         [oexItem setSubmenu:oex];
         [bar insertItem:oexItem atIndex:at++];
 
+        NSMenu *floppy = [[NSMenu alloc] initWithTitle:@"Floppy"];
+        [add_item(floppy, @"Disk Library…", @selector(pickTag:), @"d") setTag:14];
+        [add_item(floppy, @"Choose Disks Folder…", @selector(pickTag:), @"") setTag:15];
+        NSMenuItem *floppyItem = [[NSMenuItem alloc] initWithTitle:@"Floppy" action:nil keyEquivalent:@""];
+        [floppyItem setSubmenu:floppy];
+        [bar insertItem:floppyItem atIndex:at++];
+
         NSMenu *scsi = [[NSMenu alloc] initWithTitle:@"SCSI"];
+        NSMenuItem *libIt = add_item(scsi, @"Drive Library…", @selector(pickTag:), @"d");
+        [libIt setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagShift];
+        [libIt setTag:16];
+        [add_item(scsi, @"Choose Library Folder…", @selector(pickTag:), @"") setTag:17];
+        [scsi addItem:[NSMenuItem separatorItem]];
         [add_item(scsi, @"Choose Drives Folder…", @selector(pickTag:), @"") setTag:10];
         [add_item(scsi, @"Mount Drive Image…", @selector(pickTag:), @"") setTag:11];
         NSMenu *create = [[NSMenu alloc] initWithTitle:@"Create Formatted Drive"];

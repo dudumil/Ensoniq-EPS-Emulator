@@ -42,6 +42,11 @@ bool Settings::load(const std::string &file) {
         else if (k == "colour") colour = display_colour_index(v);
         else if (k == "dac") dac_tda = (v != "ideal");
         else if (k == "scsi_dir") scsi_dir = v;
+        else if (k == "scsi_library") scsi_library = v;
+        else if (k.rfind("scsi_mount", 0) == 0 && k.size() == 11 && k[10] >= '0' && k[10] <= '7') scsi_mount[k[10] - '0'] = v;
+        else if (k == "scsi_type") { size_t b = v.find('|'); if (b != std::string::npos) scsi_type[v.substr(b + 1)] = atoi(v.c_str()); }
+        else if (k == "floppy_dir") floppy_dir = v;
+        else if (k == "labels_dir") labels_dir = v;
         else if (k == "app_dir") app_dir = v;
         else if (k == "rom_dir") rom_dir = v;
         else if (k == "boot") boot_scsi = v == "scsi";
@@ -77,6 +82,11 @@ bool Settings::save() const {
     fprintf(f, "# colour of the display (and of the purple rules): cyan (original), red, yellow, green, blue, pink, white, orange, purple\ncolour=%s\n", display_colour(colour).key);
     fprintf(f, "# dac: tda1541a (the converters of the EPS and OEX-6) or ideal (a perfect converter)\ndac=%s\n", dac_tda ? "tda1541a" : "ideal");
     fprintf(f, "# folder of the SCSI drive images (HD0.img, CD5.iso ...); empty = \"scsi\" next to the program\nscsi_dir=%s\n", scsi_dir.c_str());
+    fprintf(f, "# folder of the SCSI page (Drive Library); empty = the drives folder above\nscsi_library=%s\n", scsi_library.c_str());
+    for (int i = 0; i < 8; i++) if (!scsi_mount[i].empty()) fprintf(f, "scsi_mount%d=%s\n", i, scsi_mount[i].c_str());
+    for (auto &t : scsi_type) fprintf(f, "scsi_type=%d|%s\n", t.second, t.first.c_str());
+    fprintf(f, "# folder of the floppy disk images shown by the Floppy page\nfloppy_dir=%s\n", floppy_dir.c_str());
+    fprintf(f, "# folder of pictures of real labels and CD covers (Floppy and SCSI pages)\nlabels_dir=%s\n", labels_dir.c_str());
     fprintf(f, "# start-up: floppy = load the OS disk image into the floppy drive; scsi = no floppy, boot from a SCSI drive\nboot=%s\n", boot_scsi ? "scsi" : "floppy");
     fprintf(f, "# 1 = files load and save at full speed (the machine runs as fast as it can, without sound, meanwhile)\nfast_disk=%d\n", fast_disk ? 1 : 0);
     fprintf(f, "# folder of the program (written by it; the VST3 plug-in looks for the ROMs and disks there)\napp_dir=%s\n", app_dir.c_str());

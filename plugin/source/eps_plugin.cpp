@@ -1,4 +1,4 @@
-#include "eps16_plugin.h"
+#include "eps_plugin.h"
 #include "version.h"
 #include "base/source/fstreamer.h"
 #include "pluginterfaces/base/ibstream.h"
@@ -14,13 +14,13 @@
 #include <cstdio>
 #include <filesystem>
 
-#ifdef EPS16_WITH_GUI
-#include "eps16_editor.h"
+#ifdef EPS_WITH_GUI
+#include "eps_editor.h"
 #endif
 
-namespace Eps16Vst {
+namespace EpsVst {
 
-static const FUID kPluginUID(0x3E9D1A74, 0x52C64B1E, 0x8F07D2A3, 0x61B5C90E);
+static const FUID kPluginUID(0x7B2C4E91, 0xA6D3471F, 0x9C58E0B2, 0x14F6D83A);
 
 Plugin::Plugin() { midi.reserve(512); }
 Plugin::~Plugin() = default;
@@ -37,11 +37,12 @@ tresult PLUGIN_API Plugin::initialize(FUnknown *context) {
     // inputs: stereo audio for sampling (side chain); MIDI
     addAudioInput(STR16("Sampling input"), SpeakerArr::kStereo, kAux, BusInfo::kDefaultActive);
     addEventInput(STR16("MIDI In"), 16);
-    // outputs: Main + the OEX-6 Output Expander (AUX 1, BUS 2, BUS 3, off until the host activates them)
+    // outputs: Main + the OEX-8 Output Expander's eight outputs in pairs (mixed into Main until the host activates them)
     addAudioOutput(STR16("Main"), SpeakerArr::kStereo, kMain, BusInfo::kDefaultActive);
-    addAudioOutput(STR16("AUX 1"), SpeakerArr::kStereo, kAux, 0);
-    addAudioOutput(STR16("BUS 2"), SpeakerArr::kStereo, kAux, 0);
-    addAudioOutput(STR16("BUS 3"), SpeakerArr::kStereo, kAux, 0);
+    addAudioOutput(STR16("OEX 1-2"), SpeakerArr::kStereo, kAux, 0);
+    addAudioOutput(STR16("OEX 3-4"), SpeakerArr::kStereo, kAux, 0);
+    addAudioOutput(STR16("OEX 5-6"), SpeakerArr::kStereo, kAux, 0);
+    addAudioOutput(STR16("OEX 7-8"), SpeakerArr::kStereo, kAux, 0);
     addEventOutput(STR16("MIDI Out"), 16);
 
     parameters.addParameter(STR16("Volume"), STR16("%"), 0, volume, ParameterInfo::kCanAutomate, kVolume);
@@ -56,8 +57,8 @@ tresult PLUGIN_API Plugin::initialize(FUnknown *context) {
         }
 
     namespace fs = std::filesystem;
-    std::string res = (fs::u8path(eps16_module_dir()) / ".." / "Resources" / "roms").lexically_normal().u8string();
-    eng.boot(res, eps16_user_dir());
+    std::string res = (fs::u8path(eps_module_dir()) / ".." / "Resources" / "roms").lexically_normal().u8string();
+    eng.boot(res, eps_user_dir());
     eng.analog(Eps16::AN_VOLUME, (uint16_t)(volume * 1023));
     return kResultOk;
 }
@@ -207,9 +208,9 @@ tresult PLUGIN_API Plugin::process(ProcessData &data) {
     if (data.numSamples <= 0) return kResultOk;
     std::stable_sort(midi.begin(), midi.end(), [](const EngineMidi &a, const EngineMidi &b) { return a.offset < b.offset; });
 
-    float *out[8] = {};
-    bool aux_active[3] = {};
-    for (int32 b = 0; b < data.numOutputs && b < 4; b++) {
+    float *out[10] = {};
+    bool aux_active[4] = {};
+    for (int32 b = 0; b < data.numOutputs && b < 5; b++) {
         AudioBusBuffers &bus = data.outputs[b];
         if (bus.numChannels < 2 || !bus.channelBuffers32) continue;
         out[b * 2] = bus.channelBuffers32[0]; out[b * 2 + 1] = bus.channelBuffers32[1];
@@ -228,6 +229,8 @@ tresult PLUGIN_API Plugin::process(ProcessData &data) {
 
 // ------------------------------------------------------------------ state
 static const int32 kStateMagic = 0x45505331;   // "EPS1"
+static const int32 kMachineMagic = 0x4d414348; // "MACH": a save state of the machine follows
+static const int32 kLibsMagic = 0x4c494253;    // "LIBS": the editor's folders and the SCSI images' kinds follow
 
 tresult PLUGIN_API Plugin::getState(IBStream *state) {
     IBStreamer s(state, kLittleEndian);
@@ -239,6 +242,17 @@ tresult PLUGIN_API Plugin::getState(IBStream *state) {
     auto sc = eng.scsi_paths();
     s.writeInt32((int32)sc.size());
     for (auto &p : sc) s.writeStr8(p.c_str());
+    // the whole machine (added later: optional when read): the project opens where it was left
+    const std::vector<uint8_t> machine = eng.machine_state();
+    s.writeInt32(kMachineMagic);
+    s.writeInt64u((uint64)machine.size());
+    if (!machine.empty() && state->write((void *)machine.data(), (int32)machine.size()) != kResultOk) return kResultFalse;
+    s.writeInt32(kLibsMagic);                       // (added later: optional when read)
+    s.writeStr8(floppy_folder.c_str());
+    s.writeStr8(scsi_folder.c_str());
+    const std::vector<int> ty = eng.scsi_types();
+    s.writeInt32((int32)ty.size());
+    for (int t : ty) s.writeInt32(t);
     return kResultOk;
 }
 
@@ -255,10 +269,25 @@ tresult PLUGIN_API Plugin::setState(IBStream *state) {
         char8 *p = s.readStr8(); scsi.push_back(p ? std::string(p) : std::string()); delete[] p;
     }
     // (versions 2-3 also stored a SCSI folder and a MIDI channel: these now come from the app)
+    std::vector<uint8_t> machine;
+    int32 mm = 0; uint64 mlen = 0;
+    if (s.readInt32(mm) && mm == kMachineMagic && s.readInt64u(mlen) && mlen > 0 && mlen < ((uint64)1 << 31)) {
+        machine.resize((size_t)mlen);
+        int32 got = 0;
+        if (state->read(machine.data(), (int32)mlen, &got) != kResultOk || got != (int32)mlen) machine.clear();
+    }
+    int32 lm = 0;
+    if (s.readInt32(lm) && lm == kLibsMagic) {
+        if (char8 *f = s.readStr8()) { floppy_folder = f; delete[] f; }
+        if (char8 *f = s.readStr8()) { scsi_folder = f; delete[] f; }
+        int32 nt = 0; std::vector<int> ty;
+        if (s.readInt32(nt)) for (int32 i = 0; i < nt && i < 8; i++) { int32 t = -1; if (!s.readInt32(t)) break; ty.push_back(t); }
+        eng.set_scsi_types(ty);
+    }
     volume = vol; (void)clk;
     setParamNormalized(kVolume, volume);
     eng.analog(Eps16::AN_VOLUME, (uint16_t)(volume * 1023));
-    eng.restore(floppy, scsi);
+    eng.restore(floppy, scsi, machine);
     return kResultOk;
 }
 
@@ -275,7 +304,7 @@ void Plugin::edit_volume(double v) {
 }
 
 IPlugView *PLUGIN_API Plugin::createView(FIDString name) {
-#ifdef EPS16_WITH_GUI
+#ifdef EPS_WITH_GUI
     if (name && strcmp(name, ViewType::kEditor) == 0) return new Editor(this);
 #else
     (void)name;
@@ -283,11 +312,11 @@ IPlugView *PLUGIN_API Plugin::createView(FIDString name) {
     return nullptr;
 }
 
-} // namespace Eps16Vst
+} // namespace EpsVst
 
 // ------------------------------------------------------------------ factory
 BEGIN_FACTORY_DEF(stringCompanyName, stringCompanyWeb, stringCompanyEmail)
-    DEF_CLASS2(INLINE_UID_FROM_FUID(Eps16Vst::kPluginUID),
+    DEF_CLASS2(INLINE_UID_FROM_FUID(EpsVst::kPluginUID),
                PClassInfo::kManyInstances,
                kVstAudioEffectClass,
                stringPluginName,
@@ -295,5 +324,5 @@ BEGIN_FACTORY_DEF(stringCompanyName, stringCompanyWeb, stringCompanyEmail)
                Steinberg::Vst::PlugType::kInstrumentSampler,
                FULL_VERSION_STR,
                kVstVersionString,
-               Eps16Vst::Plugin::createInstance)
+               EpsVst::Plugin::createInstance)
 END_FACTORY

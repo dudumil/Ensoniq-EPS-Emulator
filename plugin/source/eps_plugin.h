@@ -1,11 +1,11 @@
-// VST3 instrument: Ensoniq EPS-16 Plus emulator (single component: processor and controller in one).
+// VST3 instrument: Ensoniq EPS emulator (single component: processor and controller in one).
 #pragma once
 #include "public.sdk/source/vst/vstsinglecomponenteffect.h"
 #include "pluginterfaces/vst/ivstmidicontrollers.h"
-#include "eps16_engine.h"
+#include "eps_engine.h"
 #include <atomic>
 
-namespace Eps16Vst {
+namespace EpsVst {
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -37,6 +37,9 @@ public:
     // IEditController
     IPlugView *PLUGIN_API createView(FIDString name) SMTG_OVERRIDE;
     int editor_width = 0;                   // the editor's last size (points), 0 = the default
+    int editor_tab = 0;                     // the editor's page: 0 the panel, 1 floppy disks, 2 SCSI drives
+    // folders chosen in the editor's Floppy / SCSI pages ("" = the stand-alone program's), kept in the project
+    std::string floppy_folder, scsi_folder;
 
     // IMidiMapping
     tresult PLUGIN_API getMidiControllerAssignment(int32 busIndex, int16 channel, CtrlNumber cc,
@@ -46,7 +49,7 @@ public:
     tresult PLUGIN_API queryInterface(const TUID iid, void **obj) SMTG_OVERRIDE;
     REFCOUNT_METHODS(SingleComponentEffect)
 
-    Eps16Engine &engine() { return eng; }
+    EpsEngine &engine() { return eng; }
     // editor -> Volume parameter (keeps the host informed)
     void edit_volume(double v);
 
@@ -54,7 +57,7 @@ private:
     void collect_midi(ProcessData &data);
     void send_midi_out(ProcessData &data);
 
-    Eps16Engine eng;
+    EpsEngine eng;
     std::vector<EngineMidi> midi;
     double volume = 0.98;
     bool clock_on = false;
@@ -65,4 +68,4 @@ private:
     uint8_t out_status = 0; uint8_t out_data[2] = {}; int out_count = 0; bool in_sysex = false;
 };
 
-} // namespace Eps16Vst
+} // namespace EpsVst

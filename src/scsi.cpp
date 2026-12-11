@@ -453,7 +453,7 @@ void Wd33c93::select_and_transfer() {
 
 // ======================================================================= image naming
 
-static bool parse_zulu(const std::string &fname, int &id, ScsiDevice::Type &type, int &bs) {
+bool scsi_parse_zulu(const std::string &fname, int &id, ScsiDevice::Type &type, int &bs) {
     std::string n = fname;
     for (auto &ch : n) ch = (char)toupper((unsigned char)ch);
     if (n.size() < 3) return false;
@@ -491,7 +491,7 @@ bool Wd33c93::attach(int id, const std::string &path, ScsiDevice::Type type, int
 std::string Wd33c93::attach_file(const std::string &path, int host_id, int iso_id) {
     namespace fs = std::filesystem;
     int id = 0, bs = 0; ScsiDevice::Type t = ScsiDevice::HD;
-    if (!parse_zulu(fs::u8path(path).filename().u8string(), id, t, bs)) {
+    if (!scsi_parse_zulu(fs::u8path(path).filename().u8string(), id, t, bs)) {
         // any other name: an image bigger than a floppy (e.g. DISK000.iso from a ZIP/SCSI disk)
         // goes on the bus as a hard disk, on the first free ID
         std::error_code ec;
@@ -528,7 +528,7 @@ std::string Wd33c93::attach_dir(const std::string &dir, int host_id) {
     std::sort(files.begin(), files.end());
     for (auto &p : files) {
         int id = 0, bs = 0; ScsiDevice::Type t = ScsiDevice::HD;
-        if (!parse_zulu(p.filename().u8string(), id, t, bs)) continue;
+        if (!scsi_parse_zulu(p.filename().u8string(), id, t, bs)) continue;
         if (id == host_id) { report += "ID " + std::to_string(id) + " e o proprio ASR-10, ignorado: " + p.u8string() + "\n"; continue; }
         if (dev[id]) { report += "ID " + std::to_string(id) + " ja ocupado, ignorado: " + p.u8string() + "\n"; continue; }
         if (attach(id, p.u8string(), t, bs)) report += "SCSI ID " + std::to_string(id) + ": " + dev[id]->describe() + "\n";

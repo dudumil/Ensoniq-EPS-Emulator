@@ -1,4 +1,4 @@
-# VST3 instrument of the EPS-16 Plus emulator.
+# VST3 instrument of the EPS emulator.
 #
 #   cmake -S plugin -B build-vst -DCMAKE_BUILD_TYPE=Release [-DVST3_SDK_ROOT=...] [-DSDL2_SOURCE_DIR=...]
 #   cmake --build build-vst --config Release
@@ -14,7 +14,7 @@ set(VSTGUI_STANDALONE OFF CACHE BOOL "" FORCE)
 set(VSTGUI_STANDALONE_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(VSTGUI_TOOLS OFF CACHE BOOL "" FORCE)
 set(VSTGUI_DISABLE_UNITTESTS ON CACHE BOOL "" FORCE)
-option(EPS16_VST_GUI "Build the plug-in editor (needs VSTGUI)" ON)
+option(EPS_VST_GUI "Build the plug-in editor (needs VSTGUI)" ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
@@ -25,7 +25,7 @@ if(APPLE AND NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET} AND NOT CMAKE_OSX_DEPLOYM
   set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
 endif()
 
-project(eps16vst VERSION 0.1.0 LANGUAGES C CXX)
+project(epsvst VERSION 0.1.0 LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJC)
   enable_language(OBJCXX)   # VST3 SDK + SDL use .m/.mm sources
@@ -39,7 +39,7 @@ include(FetchContent)
 
 # ---------------------------------------------------------------- VST3 SDK
 set(VST3_SDK_ROOT "" CACHE PATH "Local copy of the VST3 SDK (empty = download)")
-if(NOT EPS16_VST_GUI)
+if(NOT EPS_VST_GUI)
   set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "" FORCE)
 endif()
 if(VST3_SDK_ROOT STREQUAL "")
@@ -57,7 +57,7 @@ set(SMTG_VSTGUI_ROOT "${vst3sdk_SOURCE_DIR}")
 smtg_enable_vst3_sdk()
 
 # ---------------------------------------------------------------- SDL2 (static, off-screen drawing)
-if(EPS16_VST_GUI)
+if(EPS_VST_GUI)
   set(SDL2_SOURCE_DIR "" CACHE PATH "Local SDL2 source tree (empty = download)")
   set(SDL_SHARED OFF CACHE BOOL "" FORCE)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
@@ -81,36 +81,37 @@ endif()
 
 # ---------------------------------------------------------------- emulator core
 set(EMU ${CMAKE_CURRENT_SOURCE_DIR}/..)
-add_library(eps16core_pic STATIC
+add_library(epscore_pic STATIC
   ${EMU}/musashi/m68kcpu.c ${EMU}/musashi/m68kops.c ${EMU}/musashi/m68kdasm.c ${EMU}/musashi/softfloat/softfloat.c
   ${EMU}/src/eps16.cpp ${EMU}/src/dac_out.cpp ${EMU}/src/duart.cpp ${EMU}/src/wd1772.cpp ${EMU}/src/hd63450.cpp
-  ${EMU}/src/es5505.cpp ${EMU}/src/es5510.cpp ${EMU}/src/panel.cpp ${EMU}/src/scsi.cpp ${EMU}/src/raw_disk.cpp ${EMU}/src/efe_disk.cpp ${EMU}/src/flash_bank.cpp ${EMU}/src/settings.cpp)
-target_include_directories(eps16core_pic PUBLIC ${EMU}/src ${EMU}/musashi ${EMU}/musashi/softfloat)
-set_target_properties(eps16core_pic PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  ${EMU}/src/es5504.cpp ${EMU}/src/panel.cpp ${EMU}/src/scsi.cpp ${EMU}/src/raw_disk.cpp ${EMU}/src/efe_disk.cpp ${EMU}/src/settings.cpp)
+target_include_directories(epscore_pic PUBLIC ${EMU}/src ${EMU}/musashi ${EMU}/musashi/softfloat)
+set_target_properties(epscore_pic PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ---------------------------------------------------------------- the plug-in
-set(target EPS16)
+set(target EPS)
 set(sources
-  source/eps16_plugin.cpp source/eps16_plugin.h
-  source/eps16_engine.cpp source/eps16_engine.h
+  source/eps_plugin.cpp source/eps_plugin.h
+  source/eps_engine.cpp source/eps_engine.h
   source/version.h
   ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/vstsinglecomponenteffect.cpp)
-if(EPS16_VST_GUI)
-  list(APPEND sources source/eps16_editor.cpp source/eps16_editor.h
-       ${EMU}/src/rack_offscreen.cpp ${EMU}/src/rack_ui.cpp ${EMU}/src/vfd.cpp)
+if(EPS_VST_GUI)
+  list(APPEND sources source/eps_editor.cpp source/eps_editor.h
+       ${EMU}/src/rack_offscreen.cpp ${EMU}/src/rack_ui.cpp ${EMU}/src/vfd.cpp
+       ${EMU}/src/ui_text.cpp ${EMU}/src/floppy_page.cpp ${EMU}/src/scsi_page.cpp)
 endif()
 
 smtg_add_vst3plugin(${target} ${sources})
 target_include_directories(${target} PRIVATE source ${EMU}/src)
-target_link_libraries(${target} PRIVATE sdk eps16core_pic)
-if(EPS16_VST_GUI)
-  target_compile_definitions(${target} PRIVATE EPS16_WITH_GUI=1)
+target_link_libraries(${target} PRIVATE sdk epscore_pic)
+if(EPS_VST_GUI)
+  target_compile_definitions(${target} PRIVATE EPS_WITH_GUI=1)
   target_link_libraries(${target} PRIVATE vstgui_support SDL2::SDL2-static)
 endif()
 if(UNIX AND NOT APPLE)
   target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
 endif()
-if(APPLE AND EPS16_VST_GUI)
+if(APPLE AND EPS_VST_GUI)
   # frameworks that the static SDL2 (Cocoa video driver) pulls in
   target_link_libraries(${target} PRIVATE "-framework IOKit" "-framework Cocoa" "-framework CoreVideo" "-framework CoreGraphics" "-framework Metal" "-framework QuartzCore" "-framework CoreFoundation" "-framework Carbon" "-framework ForceFeedback" "-framework AudioToolbox" "-framework CoreAudio")
 endif()
@@ -126,21 +127,21 @@ file(GLOB rom_files ${EMU}/roms/*.bin ${EMU}/roms/*.img)
 if(rom_files)
   smtg_target_add_plugin_resources(${target} RESOURCES ${rom_files} OUTPUT_SUBDIRECTORY roms)
 else()
-  message(STATUS "roms/ is empty: the plug-in will look for the ROMs in the user folder (.../Ensoniq/EPS16emu/roms)")
+  message(STATUS "roms/ is empty: the plug-in will look for the ROMs in the user folder (.../Ensoniq/EPSemu/roms)")
 endif()
 
 if(SMTG_MAC)
   smtg_target_set_bundle(${target}
-    BUNDLE_IDENTIFIER "org.eps16emu.vst3"
-    COMPANY_NAME "EPS16emu")
+    BUNDLE_IDENTIFIER "org.epsemu.vst3"
+    COMPANY_NAME "EPSemu")
 endif()
 
 # ---------------------------------------------------------------- Audio Unit (macOS, for Logic Pro)
 # The VST3 SDK's AU v2 wrapper around the VST3 (which goes inside the component, as
 # Contents/Resources/plugin.vst3), built with Apple's AudioUnitSDK. The SDK's own helper needs the
 # Xcode generator; this builds the same sources with any generator.
-option(EPS16_AU "Build the Audio Unit (macOS)" ON)
-if(APPLE AND EPS16_AU)
+option(EPS_AU "Build the Audio Unit (macOS)" ON)
+if(APPLE AND EPS_AU)
   set(AUDIOUNIT_SDK_DIR "" CACHE PATH "Local copy of Apple's AudioUnitSDK (empty = download)")
   if(AUDIOUNIT_SDK_DIR STREQUAL "")
     FetchContent_Declare(audiounitsdk
@@ -162,18 +163,18 @@ if(APPLE AND EPS16_AU)
   set(au_target ${target}_AU)
   add_library(${au_target} MODULE ${AUW}/auwrapper.mm ${AUW}/aucocoaview.mm ${AUW}/NSDataIBStream.mm)
   target_compile_definitions(${au_target} PRIVATE SMTG_AUWRAPPER_USES_AUSDK CA_USE_AUDIO_PLUGIN_ONLY=0
-    SMTG_AUCocoaUIBase_CLASS_NAME=EPS16emu_AUCocoaUIBase_1)
+    SMTG_AUCocoaUIBase_CLASS_NAME=EPSemu_AUCocoaUIBase_1)
   target_compile_options(${au_target} PRIVATE -include ${AUW}/auwrapper_prefix.pch)
   target_include_directories(${au_target} PRIVATE ${vst3sdk_SOURCE_DIR})
   target_link_libraries(${au_target} PRIVATE sdk_hosting ausdk
     "-framework AudioUnit" "-framework CoreMIDI" "-framework AudioToolbox" "-framework CoreFoundation"
     "-framework Carbon" "-framework Cocoa" "-framework CoreAudio")
   set(AU_EXECUTABLE ${target})
-  set(AU_BUNDLE_ID "org.eps16emu.audiounit")
-  set(AU_NAME "EPS-16 Plus Emulator")
-  set(AU_COMPANY "EPS16emu")
-  set(AU_MANUFACTURER "E16e")
-  set(AU_SUBTYPE "Eps6")
+  set(AU_BUNDLE_ID "org.epsemu.audiounit")
+  set(AU_NAME "EPS Emulator")
+  set(AU_COMPANY "EPSemu")
+  set(AU_MANUFACTURER "EPSe")
+  set(AU_SUBTYPE "EpsC")
   file(STRINGS ${EMU}/VERSION AU_VERSION LIMIT_COUNT 1)
   string(REPLACE "." ";" _v ${AU_VERSION})
   list(GET _v 0 _maj)
@@ -195,8 +196,8 @@ if(APPLE AND EPS16_AU)
 endif()
 
 # ---------------------------------------------------------------- offline test host (optional)
-option(EPS16_VST_TESTHOST "Build the minimal offline test host" OFF)
-if(EPS16_VST_TESTHOST)
+option(EPS_VST_TESTHOST "Build the minimal offline test host" OFF)
+if(EPS_VST_TESTHOST)
   add_executable(minihost test/minihost.cpp ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/module_linux.cpp)
   target_link_libraries(minihost PRIVATE sdk_hosting ${CMAKE_DL_LIBS})
 endif()

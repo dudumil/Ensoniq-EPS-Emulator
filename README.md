@@ -38,6 +38,33 @@ Not done yet: the VST3 plug-in for this machine.
 Put the two ROM halves (`EPSm-2_41-upper.bin` / `EPSm-2_41-lower.bin`, or `eps-upper` / `eps-lower`,
 `u27` / `u26`) and an OS disk image (`eps_os249.img`) in the `roms` folder. They are not included.
 
+## Disk Library and Drive Library
+
+- **Floppy › Disk Library** (Ctrl+D): the floppy images of a folder drawn as 3.5" disks, with a label carrying
+  the disk ID and its files (or a picture of the real label). Click one to put it in the drive.
+- **SCSI › Drive Library** (Ctrl+Shift+D): the drive images of a folder drawn as hard disks, CD-ROMs (in their jewel
+  case, with the cover when there is a picture of it), Zip, Jaz, SyQuest and MO disks. Click one to mount it on a
+  SCSI ID (*Mount as* chooses hard disk, CD-ROM or removable); click an ID at the top to unmount it.
+- Pictures of real labels and CD covers: `<image name>.png`/`.jpg` or `<disk ID>.png` next to the image, in a
+  `labels` folder, or in the folder chosen in Settings › Folders.
+
+## VST3 plug-in and Audio Unit
+
+`plugin/` builds a VST3 instrument (and on macOS an Audio Unit, the VST3 in Steinberg's AU wrapper):
+**EPS Emulator**. It uses the app's ROMs, OS disk and settings (`eps.cfg`): run the app once first.
+
+- Outputs: Main plus the OEX-8's eight outputs in pairs (OEX 1-2 ... 7-8: mixed into Main until the host
+  activates them); a stereo input for sampling; MIDI In and MIDI Out.
+- The editor has tabs at the top: **Panel**, **Floppy disks** (Disk Library) and **SCSI drives** (Drive Library).
+  Disks can also be dropped on the panel.
+- The project keeps the volume, the disks in use, the folders chosen in the tabs and the open tab. (No save
+  states yet: the EPS boots again when a project is opened.)
+
+```sh
+cmake -S plugin -B build-vst -DCMAKE_BUILD_TYPE=Release [-DVST3_SDK_ROOT=...] [-DSDL2_SOURCE_DIR=...]
+cmake --build build-vst -j
+```
+
 ## Building
 
 Needs a C++17 compiler, CMake and SDL2 (or `-DEPS16_BUNDLED_SDL=ON` to build it from source).

@@ -1,5 +1,6 @@
 // Front-end settings (audio, MIDI), stored as "key=value" lines in eps16.cfg.
 #pragma once
+#include <map>
 #include <string>
 
 struct Settings {
@@ -26,6 +27,16 @@ struct Settings {
     // SCSI drives: folder with ZuluSCSI-style images (HD0.img, CD5.iso ...); "" = the "scsi" folder
     // next to the program
     std::string scsi_dir;
+    // SCSI page (Drive Library): its folder ("" = the drives folder above), and the drive mounted on each
+    // ID from it ("" = what the drives folder gives, "-" = nothing on that ID)
+    std::string scsi_library;
+    std::string scsi_mount[8];
+    std::map<std::string, int> scsi_type;          // Drive Library > Mount as: image path -> ScsiDevice::Type (absent = automatic)
+    // Floppy page: the folder with the floppy disk images ("" = not chosen yet)
+    std::string floppy_dir;
+    // a folder of pictures of real labels and CD covers, for the Floppy and SCSI pages ("" = only the
+    // images' own folders and their "labels" folders)
+    std::string labels_dir;
     // the program's own folder, recorded at start so that the VST3 plug-in finds the same files
     std::string app_dir;
     // folder of the ROMs chosen by the user when they were not found ("" = none)
