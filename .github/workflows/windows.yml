@@ -39,62 +39,62 @@ jobs:
           cmake --build build-win -j4 --target eps16 eps16-cli
           sh build-vst-win-mingw.sh "$L"
       - name: Package
-        run: installer/windows/package.sh build-win build-vst-win/build/VST3/Release/EPS16.vst3 "$RUNNER_TEMP/$LLVM_MINGW" dist
+        run: installer/windows/package.sh build-win build-vst-win/build/VST3/Release/EPS.vst3 "$RUNNER_TEMP/$LLVM_MINGW" dist
       - uses: actions/upload-artifact@v4
         with:
-          name: EPS16-Windows-Portable
-          path: dist/EPS16-Plus-Emulator-Windows-Portable.zip
+          name: EPS-Windows-Portable
+          path: dist/EPS-Emulator-Windows-Portable.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: EPS16-Windows-Setup
-          path: dist/EPS16-Plus-Emulator-Windows-Setup.zip
+          name: EPS-Windows-Setup
+          path: dist/EPS-Emulator-Windows-Setup.zip
   test:
     needs: build
     runs-on: windows-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: EPS16-Windows-Setup
+          name: EPS-Windows-Setup
       - name: Install, check, uninstall
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Expand-Archive EPS16-Plus-Emulator-Windows-Setup.zip -DestinationPath .
-          Get-ChildItem -Recurse EPS16-Plus-Emulator-Windows-Setup | Select-Object FullName
-          if (-not (Test-Path "EPS16-Plus-Emulator-Windows-Setup\README.txt")) { throw "README missing" }
-          if (-not (Test-Path "EPS16-Plus-Emulator-Windows-Setup\licenses\NSIS-LICENSE.txt")) { throw "NSIS licence missing" }
-          Copy-Item "EPS16-Plus-Emulator-Windows-Setup\EPS16-Plus-Emulator-Windows-Setup.exe" .
-          $dir = "$env:ProgramFiles\EPS-16 Plus Emulator"
-          $vst = "$env:CommonProgramFiles\VST3\EPS16.vst3"
+          Expand-Archive EPS-Emulator-Windows-Setup.zip -DestinationPath .
+          Get-ChildItem -Recurse EPS-Emulator-Windows-Setup | Select-Object FullName
+          if (-not (Test-Path "EPS-Emulator-Windows-Setup\README.txt")) { throw "README missing" }
+          if (-not (Test-Path "EPS-Emulator-Windows-Setup\licenses\NSIS-LICENSE.txt")) { throw "NSIS licence missing" }
+          Copy-Item "EPS-Emulator-Windows-Setup\EPS-Emulator-Windows-Setup.exe" .
+          $dir = "$env:ProgramFiles\EPS Emulator"
+          $vst = "$env:CommonProgramFiles\VST3\EPS.vst3"
           # without the ROMs and the OS disk the installer does not go on
-          $p = Start-Process -Wait -PassThru -FilePath .\EPS16-Plus-Emulator-Windows-Setup.exe -ArgumentList "/S"
+          $p = Start-Process -Wait -PassThru -FilePath .\EPS-Emulator-Windows-Setup.exe -ArgumentList "/S"
           "exit code without ROMs: $($p.ExitCode)"
           if ($p.ExitCode -eq 0 -or (Test-Path "$dir\eps16.exe")) { throw "installed without the ROMs" }
           # stand-in files of the right sizes (the real ROMs are never in the repository)
-          [IO.File]::WriteAllBytes("$PWD\lo.bin", (New-Object byte[] 65536))
-          [IO.File]::WriteAllBytes("$PWD\hi.bin", (New-Object byte[] 65536))
+          [IO.File]::WriteAllBytes("$PWD\lo.bin", (New-Object byte[] 32768))
+          [IO.File]::WriteAllBytes("$PWD\hi.bin", (New-Object byte[] 32768))
           [IO.File]::WriteAllBytes("$PWD\My OS.img", (New-Object byte[] 819200))
-          $p = Start-Process -Wait -PassThru -FilePath .\EPS16-Plus-Emulator-Windows-Setup.exe -ArgumentList "/S", "/ROMLO=$PWD\lo.bin", "/ROMHI=$PWD\hi.bin", "/OS=`"$PWD\My OS.img`""
+          $p = Start-Process -Wait -PassThru -FilePath .\EPS-Emulator-Windows-Setup.exe -ArgumentList "/S", "/ROMLO=$PWD\lo.bin", "/ROMHI=$PWD\hi.bin", "/OS=`"$PWD\My OS.img`""
           "exit code: $($p.ExitCode)"
           Get-ChildItem -Recurse $dir | Select-Object FullName
-          foreach ($f in "eps16.exe", "eps16-cli.exe", "README.txt", "Uninstall.exe", "roms\README.txt", "scsi\README.txt", "licenses\GPL-3.0.txt", "licenses\NSIS-LICENSE.txt", "roms\eps16plus-u27.bin", "roms\eps16plus-u28.bin", "roms\My OS.img") {
+          foreach ($f in "eps16.exe", "eps16-cli.exe", "README.txt", "Uninstall.exe", "roms\README.txt", "scsi\README.txt", "licenses\GPL-3.0.txt", "licenses\NSIS-LICENSE.txt", "roms\eps-lower.bin", "roms\eps-upper.bin", "roms\My OS.img") {
             if (-not (Test-Path "$dir\$f")) { throw "missing $f" }
           }
-          if (-not (Test-Path "$vst\Contents\x86_64-win\EPS16.vst3")) { throw "VST3 missing" }
-          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\EPS-16 Plus Emulator\EPS-16 Plus Emulator.lnk")) { throw "Start menu shortcut missing" }
-          if (-not (Test-Path "$env:PUBLIC\Desktop\EPS-16 Plus Emulator.lnk")) { throw "desktop shortcut missing" }
+          if (-not (Test-Path "$vst\Contents\x86_64-win\EPS.vst3")) { throw "VST3 missing" }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\EPS Emulator\EPS Emulator.lnk")) { throw "Start menu shortcut missing" }
+          if (-not (Test-Path "$env:PUBLIC\Desktop\EPS Emulator.lnk")) { throw "desktop shortcut missing" }
           icacls "$dir\roms"
           if (-not ((icacls "$dir\roms") -match "BUILTIN\\Users:\(OI\)\(CI\)\(M\)")) { throw "roms not writable by Users" }
-          Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EPS16Emulator" | Format-List
+          Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EPSEmulator" | Format-List
           & "$dir\eps16-cli.exe" --help | Select-Object -First 3
           # uninstall keeping the user's files (silent = keep)
           Start-Process -Wait -FilePath "$dir\Uninstall.exe" -ArgumentList "/S", "_?=$dir"
           Remove-Item "$dir\Uninstall.exe" -ErrorAction SilentlyContinue
           if (Test-Path "$dir\eps16.exe") { throw "eps16.exe left" }
           if (Test-Path $vst) { throw "VST3 left" }
-          if (-not (Test-Path "$dir\roms\eps16plus-u27.bin")) { throw "the user's ROM was deleted" }
-          if (Test-Path "$env:PUBLIC\Desktop\EPS-16 Plus Emulator.lnk") { throw "desktop shortcut left" }
-          if (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EPS16Emulator") { throw "uninstall entry left" }
+          if (-not (Test-Path "$dir\roms\eps-lower.bin")) { throw "the user's ROM was deleted" }
+          if (Test-Path "$env:PUBLIC\Desktop\EPS Emulator.lnk") { throw "desktop shortcut left" }
+          if (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EPSEmulator") { throw "uninstall entry left" }
           Get-ChildItem -Recurse $dir | Select-Object FullName
           "installed and uninstalled"
           exit 0   # (the command-line version exits with 1 without ROMs)

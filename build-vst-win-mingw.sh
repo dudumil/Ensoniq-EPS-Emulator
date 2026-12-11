@@ -30,5 +30,5 @@ cmake -S "$HERE/plugin" -B "$WORK/build" -DCMAKE_TOOLCHAIN_FILE="$WORK/toolchain
   -DCMAKE_BUILD_TYPE=Release -DVST3_SDK_ROOT="$SDK" \
   -DSMTG_RUN_VST_VALIDATOR=OFF -DSMTG_CREATE_MODULE_INFO=OFF -DSMTG_USE_STATIC_CRT=ON \
   -DCMAKE_CXX_FLAGS="-DVSTGUI_WIN32_CUSTOMFONT_SUPPORT=0 -D__maybenull= -D__out= -D__in= -D__inout= -D__in_opt= -D__out_opt= -D__notnull= -DWS_EX_NOREDIRECTIONBITMAP=0x00200000L -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00"
-PATH="$WORK/bin:$PATH" cmake --build "$WORK/build" -j4 --target EPS16
-echo "VST3: $WORK/build/VST3/Release/EPS16.vst3"
+PATH="$WORK/bin:$PATH" cmake --build "$WORK/build" -j4 --target EPS
+echo "VST3: $WORK/build/VST3/Release/EPS.vst3"

@@ -1,4 +1,4 @@
-SCSI images with ZuluSCSI names (they need the EPS-16 Plus SCSI option,
+SCSI images with ZuluSCSI names (they need the EPS SCSI option,
 which the emulator always has installed):
   HD0.img   hard disk on ID 0 (writable)
   CD5.iso   CD-ROM on ID 5 (read-only)
