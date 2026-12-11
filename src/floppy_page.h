@@ -33,6 +33,7 @@ bool floppy_read(const std::string &path, FloppyDisk &d);
 
 class FloppyPage {
 public:
+    int label_style = 0;   // the drawn labels: 0 ASR-10 (Essential Sound Disks), 1 EPS-16 Plus (sound library), 2 EPS
     enum Action { NONE, INSERT, CHOOSE_FOLDER, EJECT, CLOSE, RESCAN };
     ~FloppyPage();
     void set_folder(const std::string &dir);

@@ -7,7 +7,7 @@
 struct UiFace;
 class UiText {
 public:
-    enum Face { SMALL, BODY, BOLD, TITLE, LABEL, N_FACES };   // LABEL: the floppy labels (Sylfaen or FreeSerif)
+    enum Face { SMALL, BODY, BOLD, TITLE, LABEL, LABEL_MONO, N_FACES };   // LABEL: the floppy labels (Sylfaen or FreeSerif); LABEL_MONO: the EPS labels (condensed mono)
     bool init(SDL_Renderer *r);
     ~UiText();
     // draws with the top of the line at y; align 0 = left, 1 = centre, 2 = right; returns the width

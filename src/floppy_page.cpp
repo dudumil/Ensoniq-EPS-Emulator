@@ -222,37 +222,74 @@ SDL_Texture *FloppyPage::picture(UiText &ui, const FloppyDisk &d) {
         // with its size in blocks. The places are those of the original labels (measured on an 825 x 638 scan).
         if (art[2]) { SDL_FRect dst{ lx, ly, lw, lh }; SDL_RenderCopyF(R, art[2], nullptr, &dst); }
         const float fx = lw / 825.0f, fy = lh / 638.0f;
-        const float cap1 = ui.cap(UiText::LABEL);           // the capitals' height, in the face's units
-        const uint32_t ink = 0x1a1a1c;
+        const UiText::Face face = label_style ? UiText::LABEL_MONO : UiText::LABEL;   // (the EPS labels: condensed Courier)
+        const float cap1 = ui.cap(face);                    // the capitals' height, in the face's units
+        const uint32_t ink = label_style == 2 ? 0x2a1610 : label_style == 1 ? 0x2b2b2e : 0x1a1a1c;
         // text with its capitals `cap` reference pixels high, on the baseline `base`; align 0 left, 1 centre, 2 right
         auto text = [&](const std::string &t, float x, float base, float cap, int align, float maxw) {
             const float sc = cap * fy / cap1;
             SDL_RenderSetScale(R, sc, sc);
-            const std::string ft = maxw > 0 ? ui.fit(UiText::LABEL, t, maxw * fx / sc) : t;
-            ui.draw(UiText::LABEL, ft, (lx + x * fx) / sc, (ly + base * fy) / sc - ui.ascent(UiText::LABEL), ink, 0, align);
+            const std::string ft = maxw > 0 ? ui.fit(face, t, maxw * fx / sc) : t;
+            ui.draw(face, ft, (lx + x * fx) / sc, (ly + base * fy) / sc - ui.ascent(face), ink, 0, align);
             SDL_RenderSetScale(R, 1, 1);
         };
         auto measure = [&](const std::string &t, float cap) {     // width in reference pixels
             const float sc = cap * fy / cap1;
-            return ui.width(UiText::LABEL, t) * sc / fx;
+            return ui.width(face, t) * sc / fx;
         };
         const std::string idt = d.ensoniq ? (d.id.empty() ? std::string("(NO ID)") : d.id) : std::string("PC DISK");
-        // (larger than on the paper labels, which are read at arm's length: the cards are small)
-        text(idt, 480, 168, 56, 1, 600);
-        text(d.os ? "OPERATING SYSTEM" : d.format == "HD" ? "HIGH DENSITY" : "DOUBLE DENSITY", 480, 240, 34, 1, 600);
-        if (!d.ensoniq) text("NOT AN ENSONIQ DISK", 36, 352, 32, 0, 760);
-        else if (d.files.empty()) text("(EMPTY DISK)", 36, 352, 32, 0, 760);
-        // two columns of up to 5 lines, each file with its size in blocks (right-aligned)
-        const int n = (int)d.files.size(), rows = 5, cap = rows * 2;
-        for (int i = 0; i < n && i < cap; i++) {
-            const int col = i / rows, row = i % rows;
-            const float base = 352 + row * 56.0f, xn = col ? 428.0f : 36.0f, xs = col ? 800.0f : 400.0f;
-            const std::string &nm = d.files[i];
-            if (i == cap - 1 && n > cap) { text("+ " + std::to_string(n - cap + 1) + " MORE", xn, base, 30, 0, xs - xn); continue; }
-            const bool sz = i < (int)d.blocks.size() && nm.back() != '/';
-            const std::string bl = sz ? std::to_string(d.blocks[i]) : std::string();
-            text(nm, xn, base, 30, 0, xs - xn - (sz ? measure(bl, 30) + 14 : 0));
-            if (sz) text(bl, xs, base, 30, 2, 0);
+        const std::string dens = d.format == "HD" ? "HIGH DENSITY" : "DOUBLE DENSITY";
+        const int n = (int)d.files.size();
+        // a column of files with their sizes right-aligned; the last line says how many more there are
+        auto column = [&](float xn, float xs, float base0, float step, int rows, float cap) {
+            if (!d.ensoniq) { text("NOT AN ENSONIQ DISK", xn, base0, cap, 0, xs - xn); return; }
+            if (d.files.empty()) { text("(EMPTY DISK)", xn, base0, cap, 0, xs - xn); return; }
+            for (int i = 0; i < n && i < rows; i++) {
+                const float base = base0 + i * step;
+                const std::string &nm = d.files[i];
+                if (i == rows - 1 && n > rows) { text("+ " + std::to_string(n - rows + 1) + " MORE", xn, base, cap, 0, xs - xn); continue; }
+                const bool sz = i < (int)d.blocks.size() && nm.back() != '/';
+                const std::string bl = sz ? std::to_string(d.blocks[i]) : std::string();
+                text(nm, xn, base, cap, 0, xs - xn - (sz ? measure(bl, cap) + 14 : 0));
+                if (sz) text(bl, xs, base, cap, 2, 0);
+            }
+        };
+        int total = 0;
+        for (int i = 0; i < (int)d.blocks.size() && i < n; i++) if (d.files[i].back() != '/') total += d.blocks[i];
+        const std::string count = std::to_string(n) + (n == 1 ? " FILE" : " FILES") + (total ? "  " + std::to_string(total) + " BLOCKS" : std::string());
+        // (all larger than on the paper labels, which are read at arm's length: the cards are small)
+        if (label_style == 1) {
+            // EPS-16 Plus sound library (ED-0xx): two centred lines, one column of files, the count bottom right
+            text(d.os ? "OPERATING SYSTEM" : d.ensoniq ? "ENSONIQ SOUND DISK" : dens, 418, 150, 34, 1, 560);
+            text(idt, 418, 206, 40, 1, 600);
+            column(92, 712, 292, 50, 6, 30);
+            text(dens, 790, d.ensoniq && n ? 568 : 604, 22, 2, 470);
+            if (d.ensoniq && n) text(count, 790, 604, 22, 2, 470);
+        } else if (label_style == 2) {
+            // EPS Essential Sound Disk: the title and the series centred, then INSTRUMENT ... BLOCKS and the list
+            text(idt, 412, 148, 42, 1, 640);
+            text(d.os ? "OPERATING SYSTEM" : dens, 412, 196, 26, 1, 600);
+            text("INSTRUMENT", 58, 258, 24, 0, 0);
+            text("BLOCKS", 770, 258, 24, 2, 0);
+            column(58, 770, 310, 46, 6, 28);
+            if (d.ensoniq && n) text(count, 412, 600, 22, 1, 700);
+        } else {
+            // ASR-10: the disk ID and the kind of disk centred on the right of the yellow corner, two columns
+            text(idt, 480, 168, 56, 1, 600);
+            text(d.os ? "OPERATING SYSTEM" : dens, 480, 240, 34, 1, 600);
+            if (n <= 5) column(36, 800, 352, 56, 5, 30);
+            else {                                                // two columns of up to 5 lines
+                for (int i = 0; i < n && i < 10; i++) {
+                    const int col = i / 5, row = i % 5;
+                    const float base = 352 + row * 56.0f, xn = col ? 428.0f : 36.0f, xs = col ? 800.0f : 400.0f;
+                    const std::string &nm = d.files[i];
+                    if (i == 9 && n > 10) { text("+ " + std::to_string(n - 9) + " MORE", xn, base, 30, 0, xs - xn); continue; }
+                    const bool sz = i < (int)d.blocks.size() && nm.back() != '/';
+                    const std::string bl = sz ? std::to_string(d.blocks[i]) : std::string();
+                    text(nm, xn, base, 30, 0, xs - xn - (sz ? measure(bl, 30) + 14 : 0));
+                    if (sz) text(bl, xs, base, 30, 2, 0);
+                }
+            }
         }
         SDL_RenderSetScale(R, 1, 1);
     }
@@ -388,7 +425,9 @@ void FloppyPage::draw(SDL_Renderer *Rr, UiText &ui, const SDL_Rect &a, const std
         if (!dd.empty()) art[0] = make_tex(R, dd, w, h, art_w, ah);
         std::vector<uint32_t> hd = decode_argb(FLOPPY_HD_PNG, sizeof FLOPPY_HD_PNG, w, h);
         if (!hd.empty()) art[1] = make_tex(R, hd, w, h, art_w, ah);
-        std::vector<uint32_t> lb = decode_argb(LABEL_PNG, sizeof LABEL_PNG, w, h);   // (at the label's size in the pictures)
+        std::vector<uint32_t> lb = label_style == 1 ? decode_argb(LABEL_EPS16_PNG, sizeof LABEL_EPS16_PNG, w, h)
+                                     : label_style == 2 ? decode_argb(LABEL_EPS_PNG, sizeof LABEL_EPS_PNG, w, h)
+                                     : decode_argb(LABEL_PNG, sizeof LABEL_PNG, w, h);   // (at the label's size in the pictures)
         const double k = (double)art_w / FLOPPY_W;
         if (!lb.empty()) art[2] = make_tex(R, lb, w, h, (int)std::lround((FLOPPY_LABEL_X1 - FLOPPY_LABEL_X0) * k), (int)std::lround((FLOPPY_LABEL_Y1 - FLOPPY_LABEL_Y0) * k));
     }

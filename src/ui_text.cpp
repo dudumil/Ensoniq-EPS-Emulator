@@ -164,7 +164,7 @@ std::vector<Ch> shape(const std::string &s, bool caps) {
 }
 
 const UiFace *UiText::face(Face f) {
-    static const UiFace *faces[N_FACES] = { &UI_SMALL, &UI_BODY, &UI_BOLD, &UI_TITLE, &UI_LABEL };
+    static const UiFace *faces[N_FACES] = { &UI_SMALL, &UI_BODY, &UI_BOLD, &UI_TITLE, &UI_LABEL, &UI_LABEL_MONO };
     if (f == LABEL) { static const UiFace *s = sylfaen_face(); if (s) return s; }
     return faces[f];
 }
@@ -198,7 +198,7 @@ float UiText::cap(Face f) const { const UiGlyph &g = face(f)->glyphs['H' - 32]; 
 float UiText::width(Face f, const std::string &s, float spacing) const {
     const UiFace *fc = face(f);
     float w = 0; int n = 0;
-    for (const Ch &c : shape(s, caps && f != LABEL)) { w += fc->glyphs[index_of(c.cp)].adv / 2.0f * c.k + spacing; n++; }
+    for (const Ch &c : shape(s, caps && f < LABEL)) { w += fc->glyphs[index_of(c.cp)].adv / 2.0f * c.k + spacing; n++; }
     return n ? w - spacing : 0;
 }
 
@@ -210,7 +210,7 @@ float UiText::draw(Face f, const std::string &s, float x, float y, uint32_t rgb,
     SDL_SetTextureAlphaMod(tex[f], alpha);
     float cx = x;
     const float base = y + fc->ascent / 2.0f;          // (small capitals sit on the same baseline)
-    for (const Ch &c : shape(s, caps && f != LABEL)) {
+    for (const Ch &c : shape(s, caps && f < LABEL)) {
         const UiGlyph &g = fc->glyphs[index_of(c.cp)];
         if (c.cp != ' ') {
             SDL_Rect src{ g.x, g.y, g.w, g.h };

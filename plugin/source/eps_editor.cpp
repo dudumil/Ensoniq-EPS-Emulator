@@ -327,6 +327,7 @@ public:
         if (tab == 1 && fp.folder() != fd && !fd.empty()) fp.set_folder(fd);
         if (tab == 2 && sp.folder() != sd && !sd.empty()) sp.set_folder(sd);
         fp.set_labels_folder(f.labels); sp.set_labels_folder(f.labels);
+        fp.label_style = 2;
         std::map<std::string, int> types = f.scsi_type;
         const std::vector<int> ty = plug->engine().scsi_types();
         for (int i = 0; i < 8 && i < (int)ty.size(); i++) if (!snap.bus[i].empty()) { if (ty[i] >= 0) types[snap.bus[i]] = ty[i]; else types.erase(snap.bus[i]); }

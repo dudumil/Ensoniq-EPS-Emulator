@@ -1306,6 +1306,7 @@ int main(int argc, char **argv) {
     bool floppy_open = false;
     ScsiPage spage;
     spage.machine = "EPS";
+    fpage.label_style = 2;                       // (the EPS Essential Sound Disk labels)
     spage.set_types(cfg.scsi_type);
     fpage.set_labels_folder(cfg.labels_dir);
     spage.set_labels_folder(cfg.labels_dir);
