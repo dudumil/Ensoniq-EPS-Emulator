@@ -50,7 +50,7 @@ uint32_t scsi_raw_cd_offset(const std::string &path);
 // the first n bytes of an image as the drive gives them (the user data of a raw CD image)
 bool scsi_image_head(const std::string &path, std::vector<uint8_t> &out, size_t n);
 // CD-ROM or hard disk, from the image: a raw CD image, an ISO 9660 CD, an Ensoniq CD (device type 5 in its
-// device block), or the extension of a CD image (.iso, .cdr, .toast) -> CD; anything else -> HD
+// device block, or nothing in its block 0), or the extension of a CD image (.iso, .cdr, .toast) -> CD; else HD
 ScsiDevice::Type scsi_guess_type(const std::string &path);
 
 class Wd33c93 {

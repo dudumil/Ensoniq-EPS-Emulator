@@ -69,7 +69,13 @@ ScsiDevice::Type scsi_guess_type(const std::string &path) {
     std::vector<uint8_t> h;
     if (scsi_image_head(path, h, 0x8006)) {
         if (h.size() >= 0x8006 && memcmp(&h[0x8001], "CD001", 5) == 0) return ScsiDevice::CD;
-        if (h.size() >= 1024 && h[512 + 0x26] == 'I' && h[512 + 0x27] == 'D' && (h[512] & 0x1f) == 5) return ScsiDevice::CD;
+        if (h.size() >= 1024 && h[512 + 0x26] == 'I' && h[512 + 0x27] == 'D') {    // an Ensoniq drive
+            if ((h[512] & 0x1f) == 5) return ScsiDevice::CD;
+            // block 0: a formatted drive's maker and model; nothing (all zero) on an Ensoniq CD-ROM
+            bool blank = true;
+            for (int i = 0; i < 512; i++) if (h[i]) { blank = false; break; }
+            if (blank) return ScsiDevice::CD;
+        }
     }
     std::string ext = std::filesystem::u8path(path).extension().u8string();
     for (char &c : ext) c = (char)tolower((unsigned char)c);
