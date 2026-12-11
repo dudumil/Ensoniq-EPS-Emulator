@@ -19,9 +19,9 @@ public:
     float cap(Face f) const;                          // the height of its capitals (window units)
     // shortens the text with "..." until it fits in w
     std::string fit(Face f, const std::string &utf8, float w, float spacing = 0) const;
-    // small capitals, like the lettering of the panels: everything in capitals, the first letter
-    // of each word a little bigger than the others (paths and file names are left as they are)
-    bool caps = true;
+    // small capitals (everything in capitals, the first letter of each word a little bigger; paths and
+    // file names are left as they are). Off on the EPS: its panel is lettered in upper and lower case
+    bool caps = false;
 private:
     SDL_Renderer *R = nullptr;
     SDL_Texture *tex[N_FACES] = {};

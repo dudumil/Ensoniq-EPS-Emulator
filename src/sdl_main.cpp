@@ -1366,7 +1366,7 @@ int main(int argc, char **argv) {
     };
     // layout of the options page: a faceplate-like panel with two columns of drop-down fields
     const int OX = 110, OY = 52, OW = 1180, OH = 554;
-    const int ROW_H = 29, Y0 = OY + 74, LABEL_W = 214, FIELD_W = 330, COL_X[2] = { OX + 36, OX + 616 };
+    const int ROW_H = 28, Y0 = OY + 74, LABEL_W = 214, FIELD_W = 330, COL_X[2] = { OX + 36, OX + 616 };
     const SDL_Rect btn_apply{OX + OW - 214, OY + OH - 46, 70, 26}, btn_close{OX + OW - 112, OY + OH - 46, 70, 26};
     struct Sect { const char *title; int col, y; std::vector<int> rows; };
     // sections: title, column, top, rows. (The AUX outputs and the SCSI drives are not here: they
@@ -1374,9 +1374,9 @@ int main(int argc, char **argv) {
     const Sect sects[5] = {
         { "Audio Outputs", 0, Y0, { O_API, O_OUT, O_RATE, O_BUF, O_MAIN } },
         { "Sampler Input", 1, Y0, { O_IN, O_INL, O_INGAIN } },
-        { "MIDI", 1, Y0 + ROW_H * 4 + 6, { O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP } },
-        { "Hardware", 0, Y0 + ROW_H * 6 + 6, { O_DAC, O_FAST, O_BOOT } },
-        { "Folders", 1, Y0 + ROW_H * 9 + 12, { O_FLOPDIR, O_LIBDIR, O_LABDIR } } };
+        { "MIDI", 1, Y0 + ROW_H * 4 + 2, { O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP } },
+        { "Hardware", 0, Y0 + ROW_H * 6 + 4, { O_DAC, O_FAST, O_BOOT } },
+        { "Folders", 1, Y0 + ROW_H * 9 + 4, { O_FLOPDIR, O_LIBDIR, O_LABDIR } } };
     // OEX-6 page (menu OEX): a copy of the Output Expander's top, with the AUX 1 / BUS 2 / BUS 3
     // outputs chosen under their legends. Positions in "photo units" (a 1450 x 645 picture of the box).
     const int XX = 150, XY = 40, XW = 1100, XH = 452;
