@@ -200,8 +200,8 @@ bool VfdRenderer::init(SDL_Renderer *r) {
 void VfdRenderer::cell(const Panel &p, int i, float x, float y, float s) {
     unsigned char ch = (unsigned char)p.disp[i];
     uint16_t mask = (ch >= 0x20 && ch < 0x60) ? VFD_CHARSET[ch - 0x20] : 0;
-    if (ch == ' ' && (i < p.meter || (p.meter_peak > 0 && i == p.meter_peak - 1))) mask = 0x1236;   // level meter (b c e f i l), with the peak-hold cell
-    uint32_t m = mask | ((p.attr[i] & 3) ? 1u << 15 : 0);
+    if (p.meter_cell(i)) mask = (i < p.meter || (p.meter_peak > 0 && i == p.meter_peak - 1)) ? 0x1236 : 0;   // level meter (b c e f i l), with the peak-hold cell
+    uint32_t m = mask | ((p.attr[i] & 11) ? 1u << 15 : 0);
     if ((p.attr[i] & 4) && !blink_on) m = 0;          // blinking text ($60 0): dark with the blinking annunciators
     SDL_FRect dst{x - GX * s, y - GY * s, CW * s, CH * s};
     const bool pre = ps == s && ps > 0;          // (prescaled textures: copied 1:1)
