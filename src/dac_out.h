@@ -1,5 +1,11 @@
 // The machine's D/A converters and the step to the computer's sample rate.
 //
+// The EPS converts inside the DOC II (es5504.cpp: each voice's 13-bit waveform ladder with the
+// 12-bit volume ladder as its reference); the channels' sample and holds (the "de-glitcher",
+// strobed by CHSTRB) keep each value for a whole frame: DOC2 here is that hold. (The output filter
+// after it is not modelled: its values are not known here.) The OEX-8's outputs come the same way.
+// The TDA1541A model below is the EPS-16 Plus / ASR-10 one, kept for reference.
+//
 // The ASR-10 and the EPS-16 Plus convert with Philips TDA1541A DACs: one for the main outputs
 // and one for each bus of the OEX-6 output expander (4 chips, 8 channels). Model of one channel:
 //   - the TDA1541A (data sheet, February 1991): 16-bit two's complement words (time-multiplexed
@@ -23,7 +29,7 @@
 
 class DacOut {
 public:
-    enum Model { IDEAL = 0, TDA1541A = 1 };
+    enum Model { IDEAL = 0, TDA1541A = 1, DOC2 = 2 };
     static const int CH = 10;           // main L/R, then the OEX-8's eight outputs
 
     void set_model(Model m) { if (m != model) { model = m; kernel_rate_in = 0; } }
@@ -34,7 +40,7 @@ public:
     void reset();
 
 private:
-    Model model = TDA1541A;
+    Model model = DOC2;
     // per channel: the analog value of each 16-bit code, from two tables (high and low byte)
     float hi_tab[CH][256], lo_tab[CH][256];
     bool tabs_made = false;

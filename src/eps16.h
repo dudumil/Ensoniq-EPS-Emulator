@@ -27,6 +27,7 @@
 #include "hd63450.h"
 #include "es5504.h"
 #include "dac_out.h"
+#include "adc_in.h"
 #include "panel.h"
 #include "scsi.h"
 
@@ -71,7 +72,7 @@ public:
     std::vector<float> audio;              // interleaved L/R at out_rate
     bool aux_to_main[3] = { true, true, true };
     std::vector<float> audio_aux;          // 6 channels when an output is taken out of the mix
-    DacOut dac;                            // the TDA1541A converters, and the step to out_rate
+    DacOut dac;                            // the channels' sample and holds, and the step to out_rate
     // OEX-8 outputs 1-8 (DOC II output channels 8-15): 0 = off (as without the expander), 1 = mixed
     // into the main outputs, 2 = an output of its own (audio_aux: 8 channels per frame)
     uint8_t oex_route[8] = {};
@@ -157,14 +158,19 @@ private:
     // C51/R61 (1 uF, 100K: a 1.6 Hz high pass), the XR-1008 switched capacitor low pass (4th order;
     // fc = FCLK / 50, FCLK = 10 MHz / (2 (17 - L)) from the 74LS161 U37, L = CA0-CA2 of the DOC's
     // voices + AN1, which the OS sets for the sampling rate) and R64/C68 (one pole at 28 kHz before
-    // U49c). Then the A/D reads it where it has got to (linear interpolation).
+    // U49c). Then the sample and hold (CHSTRB) takes it at the conversion's instant (the band-limited
+    // value between the computer's samples, adc_in.h) and the DOC II's 13-bit converter decides it.
     struct Biquad {
         double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
         double run(double x) { double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
     };
     Biquad in_flt[4];                      // XR-1008 (2 sections), RC post filter, (high pass in [3])
     int in_flt_code = -1; double in_flt_rate = 0;
-    float in_prev = 0, in_cur = 0;         // the last two filtered input samples
+    adc::Reader in_adc;                    // the filtered input between the computer's samples
+    adc::Sar in_sar;                       // the DOC II A/D's 13-bit ladder
+    adc::Rng in_noise{5504};
+    bool in_sar_made = false;
+    int16_t convert_input();               // one conversion of the sampling input
     void design_input_filter(int code);
     double input_filter_fc() const;        // the XR-1008's cutoff now (Hz)
     int unknown_budget = 300;

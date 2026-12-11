@@ -21,7 +21,6 @@ struct Settings {
     int kbd_channel = 9;               // MIDI channel of the on-screen keyboard and wheels (1-16)
     bool midi_remap = true;            // MIDI In channel messages go to kbd_channel
     // window
-    bool dac_tda = true;               // outputs through the TDA1541A converters (else a perfect converter)
     int colour = 0;                    // display colour, index in DISPLAY_COLOURS (display_colours.h)
     bool show_keyboard = true;         // strip with the wheels, Patch Select and the keyboard
     // SCSI drives: folder with ZuluSCSI-style images (HD0.img, CD5.iso ...); "" = the "scsi" folder

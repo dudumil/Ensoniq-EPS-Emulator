@@ -43,6 +43,12 @@ public:
     void dump(FILE *f) const;
 
 private:
+    // The converters of each voice (data sheet, "ANALOG OUTPUTS"): the 12-bit volume ladder (VOLOUT,
+    // about 400 uA a step) through an op amp gives the reference of the 13-bit waveform ladder
+    // (SIG+ / SIG-): an analog multiplication. Each ladder's bits have small weight errors; the
+    // waveform ladder's MSB is trimmed (MSB Adjust, against zero crossing distortion).
+    float sig_lv[8192], vol_lv[4096];      // analog value of each code (16-bit units / 0..1)
+    void make_ladders();
     struct Voice {
         uint8_t  control = 3;
         uint16_t fc = 0;               // as written (6.9 in bits 15-1)

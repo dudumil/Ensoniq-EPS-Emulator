@@ -70,9 +70,7 @@ Eps16::Eps16() {
     doc.read_adc = [this]() -> int16_t {
         int sel = ((op_pins >> 6) & 1) | (((op_pins >> 4) & 1) << 1) | (((op_pins >> 5) & 1) << 2);
         if (sel == AN_SAMPLE) {
-            float v = next_input() * input_gain;
-            int iv = (int)(v * 32767.0f); iv = iv < -32768 ? -32768 : iv > 32767 ? 32767 : iv;
-            return (int16_t)iv;
+            return convert_input();
         }
         if (sel == AN_PATCH) {
             static const int16_t lv[4] = { 0, -20480, -12288, -28672 };   // none, left, right, both
@@ -369,10 +367,26 @@ float Eps16::next_input() {
         float a = std::fabs(in_last); if (a > in_peak) in_peak = a;
         double y = in_flt[3].run(in_last);
         for (int i = 0; i < 3; i++) y = in_flt[i].run(y);
-        in_prev = in_cur; in_cur = (float)y;
+        in_adc.push((float)y);
     }
     if (in_pos >= 1.0) in_pos = 0;           // starved: hold the last value
-    return in_prev + (in_cur - in_prev) * (float)in_pos;
+    in_adc.design(0.46, 0.08, 96.0);         // (the band of the computer's input: nothing is lost)
+    float v = 0;
+    in_adc.read(in_pos, &v);
+    return v;
+}
+
+int16_t Eps16::convert_input() {
+    // The DOC II's A/D (ICS1399 data sheet): a 13-bit R-2R ladder (A/D Iout, about 200 uA a step) into
+    // an op amp virtual ground, an external comparator (A/D CMP) and the successive approximation
+    // logic, 1.6 us a bit; the held input stays put meanwhile. The data sheet gives no linearity: a
+    // plain ladder, no MSB trim, its worst step within an LSB. Noise about a third of an LSB.
+    if (!in_sar_made) {
+        in_sar.make(13, 5504, [](int j) { return 0.12 * std::sqrt(std::ldexp(1.0, j - 5)); }, 0.3, 0.9, false);
+        in_sar_made = true;
+    }
+    const double v = next_input() * input_gain + (0.3 / 4096.0) * in_noise.normal();
+    return (int16_t)(in_sar.convert(std::clamp(v, -1.0, 1.0)) << 3);
 }
 
 // One DOC II frame. Output channels 0-7 reach the main outputs through the panner: CA0-CA2 switch

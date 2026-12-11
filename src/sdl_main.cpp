@@ -1025,7 +1025,6 @@ int main(int argc, char **argv) {
         m.bus_to_main[0] = m.bus_to_main[1] = true;   // BUS 2/3 always reach the main mix, as on the EPS (the OS decides what goes there)
         cur_rate = ok ? aio.rate() : 48000;
         m.out_rate = cur_rate;
-        m.dac.set_model(cfg.dac_tda ? DacOut::TDA1541A : DacOut::IDEAL);
         unsigned buf = ok ? aio.buffer() : 256;
         // how far the machine runs ahead of the device: one device buffer and half of one more (at least
         // 2 ms), in 1 ms steps (was two buffers + 32 frames, at least 6 ms)
@@ -1053,7 +1052,7 @@ int main(int argc, char **argv) {
     std::vector<std::string> midi_ins, midi_outs;
     NativeMenu nmenu;
     std::string opt_msg, scsi_note;
-    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DAC, O_FAST, O_FLOPDIR, O_LIBDIR, O_LABDIR, O_N };
+    enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_FAST, O_FLOPDIR, O_LIBDIR, O_LABDIR, O_N };
     static const unsigned BUFS[] = { 32, 64, 128, 256, 512, 1024, 2048 };
     auto out_dev_info = [&](const Settings &st) -> AudioDevice {
         for (auto &d : devices_of(st.audio_api)) if (d.outputs > 0 && (d.name == st.audio_out || (st.audio_out.empty() && d.default_out))) return d;
@@ -1246,9 +1245,6 @@ int main(int argc, char **argv) {
         r[O_BOOT].label = "Boot from";
         r[O_BOOT].items = { "Floppy: the OS disk image", "No floppy: SCSI drive" };
         r[O_BOOT].sel = edit.boot_scsi ? 1 : 0;
-        r[O_DAC].label = "D/A converters";
-        r[O_DAC].items = { "Original (as the EPS)", "Ideal (perfect converter)" };
-        r[O_DAC].sel = edit.dac_tda ? 0 : 1;
         r[O_FAST].label = "Loading / saving";
         r[O_FAST].items = { "Fast: full speed, no sound meanwhile", "Real speed (as the EPS)" };
         r[O_FAST].sel = edit.fast_disk ? 0 : 1;
@@ -1295,7 +1291,6 @@ int main(int argc, char **argv) {
             break;
         case O_KBCH: edit.kbd_channel = x.sel + 1; break;
         case O_BOOT: edit.boot_scsi = x.sel == 1; break;
-        case O_DAC: edit.dac_tda = x.sel == 0; break;
         case O_FAST: edit.fast_disk = x.sel == 0; break;
         }
         build_rows();
@@ -1375,7 +1370,7 @@ int main(int argc, char **argv) {
         { "Audio Outputs", 0, Y0, { O_API, O_OUT, O_RATE, O_BUF, O_MAIN } },
         { "Sampler Input", 1, Y0, { O_IN, O_INL, O_INGAIN } },
         { "MIDI", 1, Y0 + ROW_H * 4 + 2, { O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP } },
-        { "Hardware", 0, Y0 + ROW_H * 6 + 4, { O_DAC, O_FAST, O_BOOT } },
+        { "Hardware", 0, Y0 + ROW_H * 6 + 4, { O_FAST, O_BOOT } },
         { "Folders", 1, Y0 + ROW_H * 9 + 4, { O_FLOPDIR, O_LIBDIR, O_LABDIR } } };
     // OEX-6 page (menu OEX): a copy of the Output Expander's top, with the AUX 1 / BUS 2 / BUS 3
     // outputs chosen under their legends. Positions in "photo units" (a 1450 x 645 picture of the box).
@@ -1419,7 +1414,7 @@ int main(int argc, char **argv) {
         drop_top = std::clamp(drop_top, 0, std::max(0, n - DROP_MAX));
     };
     // keyboard order of the fields
-    const int ORDER[] = { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_DAC, O_FAST, O_BOOT,
+    const int ORDER[] = { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_FAST, O_BOOT,
                           O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP };
     const int N_ORDER = (int)(sizeof ORDER / sizeof ORDER[0]);
     auto order_pos = [&](int row) { for (int i = 0; i < N_ORDER; i++) if (ORDER[i] == row) return i; return 0; };

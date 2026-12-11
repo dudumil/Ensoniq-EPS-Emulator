@@ -1,4 +1,7 @@
 #include "es5504.h"
+#include "adc_in.h"
+#include <algorithm>
+#include <cmath>
 
 namespace {
 enum : uint8_t {
@@ -21,7 +24,32 @@ inline int32_t highpass(int32_t x, uint16_t k, int32_t y1, int32_t x1) {
 inline int32_t clamp16(int32_t v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
 }
 
-ES5504::ES5504() { reset(); }
+ES5504::ES5504() { make_ladders(); reset(); }
+
+void ES5504::make_ladders() {
+    adc::Rng r(1399);
+    double es[13], ev[12];
+    for (int attempt = 0; attempt < 2000; attempt++) {      // waveform: worst step within 0.3 - 0.8 LSB
+        for (int j = 0; j < 13; j++) es[j] = 0.12 * std::sqrt(std::ldexp(1.0, j - 5)) * r.normal();
+        double sum = 0; for (int j = 0; j < 12; j++) sum += es[j];
+        es[12] = sum + 0.05 * r.normal();                   // (MSB Adjust)
+        double worst = 0; sum = 0;
+        for (int k = 1; k < 13; k++) { sum += es[k - 1]; worst = std::max(worst, std::fabs(es[k] - sum)); }
+        if (worst >= 0.3 && worst <= 0.8) break;
+    }
+    for (int j = 0; j < 12; j++) ev[j] = 0.12 * std::sqrt(std::ldexp(1.0, j - 5)) * r.normal();
+    const double mid = 4096 + es[12];
+    for (int c = 0; c < 8192; c++) {                        // c: offset binary (0x1000 = 0)
+        double v = 0;
+        for (int j = 0; j < 13; j++) if (c & (1 << j)) v += std::ldexp(1.0, j) + es[j];
+        sig_lv[c] = (float)((v - mid) * 8.0);
+    }
+    for (int c = 0; c < 4096; c++) {
+        double v = 0;
+        for (int j = 0; j < 12; j++) if (c & (1 << j)) v += std::ldexp(1.0, j) + ev[j];
+        vol_lv[c] = (float)(std::max(v, 0.0) / 4096.0);
+    }
+}
 
 void ES5504::reset() {
     for (auto &v : m_voice) v = Voice{};
@@ -49,7 +77,8 @@ void ES5504::generate_voice(Voice &v, int32_t *out) {
     v.o4n1 = s;
     s = clamp16(s);
     // the volume D/A is the reference of the waveform D/A: an analog multiplication
-    out[v.ca & 15] += (s * (int32_t)(v.vol >> 4)) >> 12;
+    // (the waveform ladder takes the upper 13 bits of the filtered sample)
+    out[v.ca & 15] += (int32_t)lrintf(sig_lv[((s >> 3) + 4096) & 8191] * vol_lv[v.vol >> 4]);
 
     // address generation: add FC; past the loop end (the loop start when decrementing) the voice
     // stops, or the remainder is added to the other end of the loop (bi-directional: turns round)

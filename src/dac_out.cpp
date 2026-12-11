@@ -114,7 +114,7 @@ void DacOut::make_kernel(double in_rate, double out_rate) {
     // band limit of the computer's side (its converter): the analog output up to 0.45 x its
     // rate; a perfect converter has nothing above half the machine's rate
     double fc = 0.45 * out_rate;
-    if (!tda) fc = std::min(fc, 0.47 * in_rate);
+    if (model == IDEAL) fc = std::min(fc, 0.47 * in_rate);
     const double ZC = 24, Ha = ZC / (2 * fc), beta = 9.0;
     const int M = (int)std::ceil(Ha / dt);
     std::vector<double> aa(2 * M + 1);
@@ -128,6 +128,7 @@ void DacOut::make_kernel(double in_rate, double out_rate) {
     // single point (perfect converter)
     std::vector<double> h1;
     if (tda) h1 = analog_pulse(T, dt);
+    else if (model == DOC2) h1.assign((size_t)P, dt);     // the sample and hold: a whole frame
     else h1.assign(1, T);
     const int J = (int)h1.size() - 1;
     std::vector<double> h(J + 2 * M + 1, 0.0);
