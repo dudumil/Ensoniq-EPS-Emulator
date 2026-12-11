@@ -32,6 +32,7 @@ public:
     uint32_t block_size = 512;      // current logical block size (MODE SELECT can change it)
     uint64_t bytes = 0;
     std::string describe() const;
+    uint32_t raw_sector = 0, raw_data = 0;   // a raw CD image (.bin, 2352-byte sectors): the user data's offset in each
 
 private:
     FILE *f = nullptr;
@@ -42,6 +43,15 @@ private:
     bool write_blocks(uint64_t lba, uint32_t n, const uint8_t *data);
     uint64_t blocks() const { return bytes / block_size; }
 };
+
+// A raw CD image (a .bin of 2352-byte sectors, each with its sync pattern and header): the offset of the
+// 2048 bytes of user data in each sector (16 for mode 1, 24 for mode 2 form 1), 0 if it is not one
+uint32_t scsi_raw_cd_offset(const std::string &path);
+// the first n bytes of an image as the drive gives them (the user data of a raw CD image)
+bool scsi_image_head(const std::string &path, std::vector<uint8_t> &out, size_t n);
+// CD-ROM or hard disk, from the image: a raw CD image, an ISO 9660 CD, an Ensoniq CD (device type 5 in its
+// device block), or the extension of a CD image (.iso, .cdr, .toast) -> CD; anything else -> HD
+ScsiDevice::Type scsi_guess_type(const std::string &path);
 
 class Wd33c93 {
 public:
