@@ -126,6 +126,21 @@ bool Eps16::load_rom(const std::string &even, const std::string &odd) {
     if (ne != no || ne == 0) return false;
     rom.resize(ne * 2);
     for (size_t i = 0; i < ne; i++) { rom[i * 2] = e[i]; rom[i * 2 + 1] = o[i]; }
+    // The two EPROMs given the wrong way round (the high one as the low one - dumps are not named
+    // the same everywhere): the 68000 would fetch its reset vector byte-swapped and never start.
+    // When only the other order gives a valid reset vector, the files are swapped here.
+    auto vector_ok = [](const std::vector<uint8_t> &r) {
+        if (r.size() < 8) return false;
+        const uint32_t ssp = (uint32_t)r[0] << 24 | r[1] << 16 | r[2] << 8 | r[3], pc = (uint32_t)r[4] << 24 | r[5] << 16 | r[6] << 8 | r[7];
+        return !(ssp & 1) && !(pc & 1) && pc < 0x1000000 && pc != 0;
+    };
+    if (!vector_ok(rom)) {
+        std::vector<uint8_t> sw(rom.size());
+        for (size_t i = 0; i < ne; i++) { sw[i * 2] = o[i]; sw[i * 2 + 1] = e[i]; }
+        if (!vector_ok(sw)) { fprintf(stderr, "ROM: %s / %s is not a valid ROM pair\n", even.c_str(), odd.c_str()); rom.clear(); return false; }
+        rom.swap(sw);
+        fprintf(stderr, "ROM: the two files are the wrong way round - used swapped\n");
+    }
     return true;
 }
 
