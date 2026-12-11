@@ -49,7 +49,44 @@ struct Inst { uint64_t a; int slot; uint64_t size; };
 struct Kind { unsigned id, slot0, tag; };
 const Kind KINDS[2] = { { 0xFFFE, 0x1c0, 0x0010 }, { 0xFFFF, 0xc900, 0xffd0 } };
 
-std::vector<Inst> find_instruments(const Ram &r) {
+// Instruments that were deleted stay in memory until something else is loaded over them. The OS
+// knows the ones in use from its table of 8 pointers, one per instrument slot (ASR-10 OS 3.53: at
+// $101C, the address of each instrument's memory header, 0 for an empty slot). The table is looked
+// for rather than taken from a fixed address: the place where the found instruments' pointers sit,
+// one after the other by slot, with nothing but 0 or those pointers in its 8 entries.
+std::vector<Inst> keep_live(const std::vector<Inst> &found, const Live &live) {
+    if (!live.os || live.os->size() < 32 || found.empty()) return found;
+    const std::vector<uint8_t> &os = *live.os;
+    auto be32 = [&](size_t p) { return (uint32_t)os[p] << 24 | (uint32_t)os[p + 1] << 16 | (uint32_t)os[p + 2] << 8 | os[p + 3]; };
+    for (int at = 0; at < 2; at++) {                    // the pointer: to the header, or to the instrument block
+        auto ptr = [&](const Inst &in) { return live.base + (uint32_t)(at == 0 ? in.a - 10 : in.a); };
+        size_t best = SIZE_MAX; int best_score = 0;
+        for (const Inst &in : found) {
+            const uint32_t p = ptr(in);
+            for (size_t q = 0; q + 4 <= os.size(); q += 2) {
+                if (be32(q) != p || q < 4u * (size_t)in.slot) continue;
+                const size_t t = q - 4u * (size_t)in.slot;
+                if (t + 32 > os.size()) continue;
+                int score = 0; bool ok = true;
+                for (int sl = 0; sl < 8 && ok; sl++) {
+                    const uint32_t e = be32(t + 4u * sl);
+                    if (!e) continue;
+                    bool match = false;
+                    for (const Inst &f : found) if (f.slot == sl && ptr(f) == e) match = true;
+                    ok = match; score += match;
+                }
+                if (ok && score > best_score) { best_score = score; best = t; }
+            }
+        }
+        if (best == SIZE_MAX) continue;
+        std::vector<Inst> out;
+        for (const Inst &in : found) if (be32(best + 4u * (size_t)in.slot) == ptr(in)) out.push_back(in);
+        return out;
+    }
+    return found;                                       // (no table found: every instrument found)
+}
+
+std::vector<Inst> find_instruments(const Ram &r, const Live &live) {
     std::vector<Inst> out;
     for (uint64_t a = 10; r.in(a, 640); a += 2) {
         const unsigned id = r.w(a, I_ID);
@@ -70,6 +107,7 @@ std::vector<Inst> find_instruments(const Ram &r) {
         out.push_back({ a, (int)((pre_slot - kd.slot0) / 0x40), size });
         a += size - 2;                         // (nothing else inside it: its layers and WaveSamples are part of it)
     }
+    out = keep_live(out, live);
     // one instrument per slot (a stale copy of a block left in free memory is not a second instrument)
     std::stable_sort(out.begin(), out.end(), [](const Inst &x, const Inst &y) { return x.slot < y.slot; });
     std::vector<Inst> one;
@@ -141,10 +179,10 @@ bool write_wav(const std::string &path, const Wav &w) {
 
 }   // namespace
 
-Result export_wavs(const std::vector<uint8_t> &ram, const std::string &dir) {
+Result export_wavs(const std::vector<uint8_t> &ram, const std::string &dir, const Live &live) {
     Result res;
     Ram r{ ram };
-    const auto insts = find_instruments(r);
+    const auto insts = find_instruments(r, live);
     if (insts.empty()) { res.error = "There are no instruments in memory"; return res; }
     std::vector<std::string> used;
     for (const Inst &in : insts) {

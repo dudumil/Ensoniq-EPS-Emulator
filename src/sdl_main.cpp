@@ -1872,12 +1872,15 @@ int main(int argc, char **argv) {
             export_dir.clear();
             if (!d.empty()) {
                 std::vector<uint8_t> snap;     // the wave RAM (instruments and samples), as big-endian words
+                std::vector<uint8_t> os_ram;   // (the OS's table of the instruments in use)
                 {
                     std::lock_guard<std::mutex> g(mmx);
+                    os_ram = m.ram;
                     snap.resize(m.wave.size() * 2);
                     for (size_t i = 0; i < m.wave.size(); i++) { snap[2 * i] = (uint8_t)(m.wave[i] >> 8); snap[2 * i + 1] = (uint8_t)m.wave[i]; }
                 }
-                auto res = sample_export::export_wavs(snap, d);
+                sample_export::Live live; live.os = &os_ram; live.base = Eps16::WAVE_BASE;   // (the wave RAM's CPU address)
+                auto res = sample_export::export_wavs(snap, d, live);
                 if (!res.error.empty() && !res.samples) status = res.error;
                 else status = "Exported " + std::to_string(res.samples) + " samples from " + std::to_string(res.instruments) +
                               (res.instruments == 1 ? " instrument" : " instruments") + (res.error.empty() ? "" : " (" + res.error + ")");

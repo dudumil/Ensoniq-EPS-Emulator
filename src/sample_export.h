@@ -18,7 +18,13 @@ struct Result {
     std::string error;             // "" if every file was written
 };
 
+// Where the OS keeps its table of the instruments in use (instruments deleted from the machine stay in
+// the sound RAM until something is loaded over them): os = a copy of the OS RAM (the same as the sound
+// RAM on the ASR-10), base = the CPU address of the sound RAM's first byte. Without it every instrument
+// found is written.
+struct Live { const std::vector<uint8_t> *os = nullptr; uint32_t base = 0; };
+
 // ram: a copy of the machine's sound RAM as big-endian words; dir: the folder to write into
-Result export_wavs(const std::vector<uint8_t> &ram, const std::string &dir);
+Result export_wavs(const std::vector<uint8_t> &ram, const std::string &dir, const Live &live = Live());
 
 }
