@@ -4,7 +4,7 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>pt</string>
 	<key>CFBundleExecutable</key><string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
-	<key>CFBundleIconFile</key><string>eps16.icns</string>
+	<key>CFBundleIconFile</key><string>eps.icns</string>
 	<key>CFBundleIdentifier</key><string>org.epsemu.app</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>EPS</string>

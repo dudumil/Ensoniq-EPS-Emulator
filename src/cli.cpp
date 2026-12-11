@@ -1,6 +1,6 @@
 #include <cmath>
 // Command-line runner for the EPS-16 Plus emulator (headless, for testing).
-//   eps16-cli [-r romdir] [-d disk.img] [-t seconds] [-k t:button ...] [-w out.wav]
+//   eps-cli [-r romdir] [-d disk.img] [-t seconds] [-k t:button ...] [-w out.wav]
 #include "eps16.h"
 #include "efe_disk.h"
 #include <cstdio>
@@ -134,12 +134,12 @@ int main(int argc, char **argv) {
     }
     for (auto &f : scsi_files) fprintf(stderr, "%s\n", m.scsi.attach_file(f).c_str());
     if (!disk.empty() && efe::is_single_file(disk)) {   // an EFE: put it on a temporary floppy
-        std::string path, label, err = efe::make_disk_file({ disk }, false, "eps16-cli-", path, label);
+        std::string path, label, err = efe::make_disk_file({ disk }, false, "eps-cli-", path, label);
         if (!err.empty()) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
         disk = path;
     }
     for (auto &sw : swaps) if (efe::is_single_file(sw.second)) {
-        std::string path, label, err = efe::make_disk_file({ sw.second }, false, "eps16-cli-", path, label);
+        std::string path, label, err = efe::make_disk_file({ sw.second }, false, "eps-cli-", path, label);
         if (err.empty()) sw.second = path; else fprintf(stderr, "%s\n", err.c_str());
     }
     if (!disk.empty() && !m.insert_disk(disk)) fprintf(stderr, "cannot open %s\n", disk.c_str());
@@ -161,7 +161,7 @@ int main(int argc, char **argv) {
         for (auto &sa : scsi_at) if (sa.t >= 0 && sa.t < t + step) {
             std::string p = sa.path, label;
             if (efe::is_single_file(p)) {
-                std::string err = efe::make_scsi_disk_file({ sa.path }, false, "eps16-cli-scsi-", p, label);
+                std::string err = efe::make_scsi_disk_file({ sa.path }, false, "eps-cli-scsi-", p, label);
                 if (!err.empty()) fprintf(stderr, "%s\n", err.c_str());
             }
             if (m.scsi.attach(sa.id, p, ScsiDevice::HD)) printf("[SCSI ID %d attached: %s]\n", sa.id, p.c_str());

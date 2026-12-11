@@ -2,8 +2,8 @@
 build/
 build-*/
 *.o
-/eps16
-/eps16-cli
+/eps
+/eps-cli
 *.exe
 *.wav
 __pycache__/

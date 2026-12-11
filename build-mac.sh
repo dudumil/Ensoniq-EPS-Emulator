@@ -41,16 +41,16 @@ JOBS=$(sysctl -n hw.ncpu)
 
 echo "=== 1/3  app EPS.app ==="
 cmake -S . -B build-mac -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-cmake --build build-mac -j"$JOBS" --target eps16 eps16-cli
+cmake --build build-mac -j"$JOBS" --target eps eps-cli
 
 echo "=== 2/3  plug-ins EPS.vst3 and EPS.component ==="
 cmake -S plugin -B build-vst -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 cmake --build build-vst -j"$JOBS" --target EPS EPS_AU
 
 mkdir -p dist
-rm -rf dist/EPS.app dist/EPS.vst3 dist/EPS.component dist/eps16-cli
+rm -rf dist/EPS.app dist/EPS.vst3 dist/EPS.component dist/eps-cli
 cp -R build-mac/EPS.app dist/
-cp build-mac/eps16-cli dist/
+cp build-mac/eps-cli dist/
 VST=$(find build-vst -name "EPS.vst3" -type d -maxdepth 4 | grep -v "/Resources/" | head -1)
 cp -R "$VST" dist/
 cp -R build-vst/AU/EPS.component dist/
@@ -61,7 +61,7 @@ codesign --force --deep -s - dist/EPS.app
 codesign --force --deep -s - dist/EPS.vst3
 codesign --force --deep -s - dist/EPS.component/Contents/Resources/plugin.vst3
 codesign --force -s - dist/EPS.component
-codesign --force -s - dist/eps16-cli
+codesign --force -s - dist/eps-cli
 
 # Portable package, as for Windows: the app, VST3/EPS.vst3, AU/EPS.component, empty roms/ and scsi/
 # folders (with their READMEs), the READMEs and the licenses. The ROMs, OS disks and disk images are
@@ -72,7 +72,7 @@ mkdir -p "$PKG/VST3" "$PKG/AU" "$PKG/licenses" "$PKG/roms" "$PKG/scsi"
 cp -R dist/EPS.app "$PKG/"
 cp -R dist/EPS.vst3 "$PKG/VST3/"
 cp -R dist/EPS.component "$PKG/AU/"
-cp dist/eps16-cli "$PKG/"
+cp dist/eps-cli "$PKG/"
 cp roms/README.txt "$PKG/roms/"
 cp scsi/README.txt "$PKG/scsi/"
 cp README-MAC.txt "$PKG/README.txt"

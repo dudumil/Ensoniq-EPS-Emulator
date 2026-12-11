@@ -36,7 +36,7 @@ jobs:
           T
           cmake -S . -B build-win -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/mingw.cmake" -DCMAKE_BUILD_TYPE=Release \
                 -DEPS16_BUNDLED_SDL=ON -DCMAKE_EXE_LINKER_FLAGS=-static
-          cmake --build build-win -j4 --target eps16 eps16-cli
+          cmake --build build-win -j4 --target eps eps-cli
           sh build-vst-win-mingw.sh "$L"
       - name: Package
         run: installer/windows/package.sh build-win build-vst-win/build/VST3/Release/EPS.vst3 "$RUNNER_TEMP/$LLVM_MINGW" dist
@@ -69,7 +69,7 @@ jobs:
           # without the ROMs and the OS disk the installer does not go on
           $p = Start-Process -Wait -PassThru -FilePath .\EPS-Emulator-Windows-Setup.exe -ArgumentList "/S"
           "exit code without ROMs: $($p.ExitCode)"
-          if ($p.ExitCode -eq 0 -or (Test-Path "$dir\eps16.exe")) { throw "installed without the ROMs" }
+          if ($p.ExitCode -eq 0 -or (Test-Path "$dir\eps.exe")) { throw "installed without the ROMs" }
           # stand-in files of the right sizes (the real ROMs are never in the repository)
           [IO.File]::WriteAllBytes("$PWD\lo.bin", (New-Object byte[] 32768))
           [IO.File]::WriteAllBytes("$PWD\hi.bin", (New-Object byte[] 32768))
@@ -77,7 +77,7 @@ jobs:
           $p = Start-Process -Wait -PassThru -FilePath .\EPS-Emulator-Windows-Setup.exe -ArgumentList "/S", "/ROMLO=$PWD\lo.bin", "/ROMHI=$PWD\hi.bin", "/OS=`"$PWD\My OS.img`""
           "exit code: $($p.ExitCode)"
           Get-ChildItem -Recurse $dir | Select-Object FullName
-          foreach ($f in "eps16.exe", "eps16-cli.exe", "README.txt", "Uninstall.exe", "roms\README.txt", "scsi\README.txt", "licenses\GPL-3.0.txt", "licenses\NSIS-LICENSE.txt", "roms\eps-lower.bin", "roms\eps-upper.bin", "roms\My OS.img") {
+          foreach ($f in "eps.exe", "eps-cli.exe", "README.txt", "Uninstall.exe", "roms\README.txt", "scsi\README.txt", "licenses\GPL-3.0.txt", "licenses\NSIS-LICENSE.txt", "roms\eps-lower.bin", "roms\eps-upper.bin", "roms\My OS.img") {
             if (-not (Test-Path "$dir\$f")) { throw "missing $f" }
           }
           if (-not (Test-Path "$vst\Contents\x86_64-win\EPS.vst3")) { throw "VST3 missing" }
@@ -86,11 +86,11 @@ jobs:
           icacls "$dir\roms"
           if (-not ((icacls "$dir\roms") -match "BUILTIN\\Users:\(OI\)\(CI\)\(M\)")) { throw "roms not writable by Users" }
           Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EPSEmulator" | Format-List
-          & "$dir\eps16-cli.exe" --help | Select-Object -First 3
+          & "$dir\eps-cli.exe" --help | Select-Object -First 3
           # uninstall keeping the user's files (silent = keep)
           Start-Process -Wait -FilePath "$dir\Uninstall.exe" -ArgumentList "/S", "_?=$dir"
           Remove-Item "$dir\Uninstall.exe" -ErrorAction SilentlyContinue
-          if (Test-Path "$dir\eps16.exe") { throw "eps16.exe left" }
+          if (Test-Path "$dir\eps.exe") { throw "eps.exe left" }
           if (Test-Path $vst) { throw "VST3 left" }
           if (-not (Test-Path "$dir\roms\eps-lower.bin")) { throw "the user's ROM was deleted" }
           if (Test-Path "$env:PUBLIC\Desktop\EPS Emulator.lnk") { throw "desktop shortcut left" }

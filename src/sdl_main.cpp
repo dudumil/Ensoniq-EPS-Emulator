@@ -8,7 +8,7 @@
 #include "ui_text.h"
 #include "oex_title.h"
 #include "native_menu.h"
-#include "win/eps16_icon64.h"
+#include "win/eps_icon64.h"
 #include "audio_io.h"
 #include "search_dirs.h"
 #include "hfe_image.h"
@@ -373,7 +373,7 @@ static std::string clip(const std::string &s, size_t n) { return s.size() <= n ?
 
 // ------------------------------------------------------------------ main
 static void usage() {
-    printf("eps16 [--disk image.img] [--mem MB] [--upper upper.bin --lower lower.bin] [--midi-in N] [--midi-out N]\n"
+    printf("eps [--disk image.img] [--mem MB] [--upper upper.bin --lower lower.bin] [--midi-in N] [--midi-out N]\n"
            "      [--list-midi] [--readonly] [--no-fx] [--real-disk-speed] [--scale F]\n"
            "      [--audio-driver ID] [--audio-in] [--list-audio] [--input-wav file.wav]\n"
            "      [--scsi-dir DIR] [--scsi ID:image[:cd]] [--no-scsi] [--boot floppy|scsi]\n"
@@ -700,7 +700,7 @@ int main(int argc, char **argv) {
     int efe_scsi_id = -1; std::string efe_scsi_path, startup_msg;
     auto mount_efe_scsi = [&](const std::vector<std::string> &files, std::string &label, int &id) -> std::string {
         if (!m.scsi_fitted) return "Too big for a floppy disk: turn SCSI on (Options) to load it from a hard disk";
-        std::string path, err = efe::make_scsi_disk_file(files, false, "eps16-scsi-", path, label);
+        std::string path, err = efe::make_scsi_disk_file(files, false, "eps-scsi-", path, label);
         if (!err.empty()) return err;
         id = -1;
         if (efe_scsi_id >= 0 && m.scsi.dev[efe_scsi_id] && m.scsi.dev[efe_scsi_id]->path == efe_scsi_path) id = efe_scsi_id;
@@ -1506,7 +1506,7 @@ int main(int argc, char **argv) {
             status_t = SDL_GetTicks();
             return;
         }
-        std::string path, label, err = efe::make_disk_file(files, false, "eps16-", path, label);
+        std::string path, label, err = efe::make_disk_file(files, false, "eps-", path, label);
         if (!err.empty()) { status = err; status_t = SDL_GetTicks(); return; }
         if (m.fdc.dirty && !readonly) m.fdc.save();
         if (m.insert_disk(path))

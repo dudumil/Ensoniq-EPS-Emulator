@@ -18,13 +18,13 @@ INSTALLER OR PORTABLE
    Windows may warn that the installer or the program is from an unknown
    publisher (they are not signed): "More info" > "Run anyway".
 
-1. Copy into the "roms" folder (next to eps16.exe):
+1. Copy into the "roms" folder (next to eps.exe):
      eps-upper.bin    (the "upper" EPROM, e.g. EPSm-2_41-upper.bin)
      eps-lower.bin    (the "lower" EPROM, e.g. EPSm-2_41-lower.bin)
      os249.img        (OS 2.49 floppy disk image)
    The two ROM files the other way round also work (the emulator swaps them).
 
-2. Double-click eps16.exe. With no other disk it uses the OS disk in roms
+2. Double-click eps.exe. With no other disk it uses the OS disk in roms
    (or, if there is no os249.img, the only disk image in the folder).
    You see "LOADING SYSTEM" and then "NO INSTRUMENTS".
 
@@ -71,20 +71,20 @@ FAST LOADING AND SAVING
    at real speed. Settings > Loading / saving: "Fast" (default) or real speed.
 
 ROMS NOT FOUND
-   If the ROMs are not found, eps16.exe lists the folders it searched and offers
+   If the ROMs are not found, eps.exe lists the folders it searched and offers
    "Choose folder...": pick the folder with the ROM files; it is remembered.
 
 COMMAND LINE OPTIONS
-   eps16.exe --list-audio        list audio drivers and devices
-   eps16.exe --list-midi         list MIDI ports
-   eps16.exe --no-scsi           no SCSI option
-   eps16.exe other.img           boot with another disk
-   eps16-cli.exe                 version without a window (tests, WAV recording)
+   eps.exe --list-audio          list audio drivers and devices
+   eps.exe --list-midi           list MIDI ports
+   eps.exe --no-scsi             no SCSI option
+   eps.exe other.img             boot with another disk
+   eps-cli.exe                   version without a window (tests, WAV recording)
 
 VST3 PLUG-IN (VST3 folder)
    1. (The installer does this.) Copy the whole VST3\EPS.vst3 folder to
         C:\Program Files\Common Files\VST3
-   2. Open eps16.exe once: the plug-in then uses the same files (ROMs and OS
+   2. Open eps.exe once: the plug-in then uses the same files (ROMs and OS
       disk from the roms folder, scsi folder) and the app's settings.
    3. In the host, rescan plug-ins and open "EPS Emulator".
    - Outputs: Main plus the OEX-8's outputs in pairs (OEX 1-2 ... 7-8, mixed

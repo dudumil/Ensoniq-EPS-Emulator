@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Application icons for the EPS-16 Plus and ASR-10 emulators.
+"""Application icons for the EPS-16 Plus and ASR-10 emulators, and the EPS (model "epsc": its VFD showing
+" EPS ", the EPS-M's orange rules, light and dark keys, yellow "selected" and red "loaded" LEDs).
 Inputs: tools/icon_vfd_eps.png / icon_vfd_asr.png = renders of the emulator's VFD at scale 3
 (tools/vfdshot.cpp: vfdshot "EPS-16+" 0 out.bmp). Outputs (per model): <name>_icon.png (1024),
 <name>.ico (Windows, 16-256), <name>.icns (macOS) and <name>_icon64.h (window icon, RGBA)."""
@@ -11,10 +12,12 @@ S = 1024
 
 def vfd_text(png, n):
     im = Image.open(png).convert('RGB')
-    return im.crop((28, 168, 28 + 78 * n + 6, 272))
+    y = 168 + (im.height - 300)          # (the EPS's VFD picture is taller: the text row is lower)
+    return im.crop((28, y, 28 + 78 * n + 6, y + 104))
 
 def make(model):
-    eps = model == 'eps'
+    epsc = model == 'epsc'
+    eps = model in ('eps', 'epsc')
     icon = Image.new('RGBA', (S, S), (0, 0, 0, 0))
     body = Image.new('RGBA', (S, S)); d = ImageDraw.Draw(body)
     for y in range(S):
@@ -36,8 +39,8 @@ def make(model):
     win = (160, 300, S - 160, 640)
     g.rounded_rectangle((win[0] - 8, win[1] - 8, win[2] + 8, win[3] + 8), radius=40, fill=(48, 49, 53, 255))
     g.rounded_rectangle(win, radius=34, fill=(4, 6, 7, 255))
-    txt = vfd_text(os.path.join(HERE, 'icon_vfd_%s.png' % model), 7 if eps else 6)
-    k = (win[2] - win[0] - 70) / txt.width
+    txt = vfd_text(os.path.join(HERE, 'icon_vfd_%s.png' % model), 5 if epsc else 7 if eps else 6)
+    k = (win[2] - win[0] - (150 if epsc else 70)) / txt.width
     txt = txt.resize((int(txt.width * k), int(txt.height * k)), Image.LANCZOS)
     glow = txt.filter(ImageFilter.GaussianBlur(9))
     x0 = (S - txt.width) // 2 + 8; y0 = (win[1] + win[3]) // 2 - txt.height // 2
@@ -48,7 +51,17 @@ def make(model):
     refl = Image.new('RGBA', (S, S), (0, 0, 0, 0)); rd = ImageDraw.Draw(refl)
     rd.rounded_rectangle((win[0], win[1], win[2], (win[1] + win[3]) // 2), radius=34, fill=(255, 255, 255, 10))
     icon.alpha_composite(refl)
-    if eps:
+    if epsc:
+        # the EPS-M: orange-red rules (Patch Selects / Instrument - Tracks / Data Entry), light grey and
+        # dark keys, yellow "selected" and red "loaded" LEDs
+        g.rectangle((170, 690, 400, 697), fill=(196, 72, 34, 255)); g.rectangle((624, 690, S - 170, 697), fill=(196, 72, 34, 255))
+        for i, (col, led) in enumerate([((150, 151, 154), (255, 214, 40)), ((40, 41, 44), (255, 214, 40)), ((40, 41, 44), (214, 34, 24)), ((150, 151, 154), None)]):
+            bx = 250 + i * 135
+            g.rectangle((bx + 30, 735, bx + 54, 750), fill=(led or (64, 30, 16)) + (255,))
+            g.rounded_rectangle((bx, 770, bx + 84, 826), radius=8, fill=(6, 6, 7, 255))
+            g.rounded_rectangle((bx + 3, 772, bx + 81, 820), radius=7, fill=col + (255,))
+            g.line((bx + 8, 774, bx + 76, 774), fill=tuple(min(255, c + 34) for c in col) + (255,), width=3)
+    elif eps:
         # purple rules (like PAGE / DATA ENTRY) and light grey keys with amber / red LEDs
         g.rectangle((170, 690, 400, 697), fill=(108, 58, 114, 255)); g.rectangle((624, 690, S - 170, 697), fill=(108, 58, 114, 255))
         for i, (col, led) in enumerate([((112, 114, 118), (255, 160, 32)), ((112, 114, 118), None), ((112, 114, 118), (255, 42, 26)), ((40, 41, 44), None)]):

@@ -48,7 +48,7 @@ OPTION B - build it yourself on your Mac
       bundled into the app and the plug-in.
    3. In Terminal, inside this folder:  ./build-mac.sh
       It takes a few minutes the first time (it downloads the VST3 SDK and SDL2). Results in dist/:
-      EPS.app, eps16-cli, EPS-Emulator-macOS-Portable.zip and EPS-Emulator-macOS-Installer.dmg; the
+      EPS.app, eps-cli, EPS-Emulator-macOS-Portable.zip and EPS-Emulator-macOS-Installer.dmg; the
       plug-ins are installed in ~/Library/Audio/Plug-Ins.
 
 THE APP

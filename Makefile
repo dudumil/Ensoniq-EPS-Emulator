@@ -5,7 +5,7 @@ CFLAGS ?= -O2
 INC = -Imusashi -Isrc
 MUSASHI_OBJ = build/m68kcpu.o build/m68kops.o build/m68kdasm.o build/softfloat.o
 CORE_OBJ = build/eps16.o build/dac_out.o build/duart.o build/wd1772.o build/hd63450.o build/es5504.o build/panel.o build/scsi.o build/raw_disk.o build/efe_disk.o
-all: eps16-cli
+all: eps-cli
 build:
 	mkdir -p build
 build/m68kcpu.o: musashi/m68kcpu.c | build
@@ -18,7 +18,7 @@ build/softfloat.o: musashi/softfloat/softfloat.c | build
 	$(CC) $(CFLAGS) $(INC) -Imusashi/softfloat -c $< -o $@
 build/%.o: src/%.cpp src/*.h | build
 	$(CXX) $(CXXFLAGS) $(INC) -c $< -o $@
-eps16-cli: $(MUSASHI_OBJ) $(CORE_OBJ) build/cli.o
+eps-cli: $(MUSASHI_OBJ) $(CORE_OBJ) build/cli.o
 	$(CXX) -o $@ $^
 clean:
-	rm -rf build eps16-cli
+	rm -rf build eps-cli
