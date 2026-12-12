@@ -85,8 +85,10 @@ public:
     bool force_readonly = false;
     bool attach(int id, const std::string &path, ScsiDevice::Type type, int block_size = 0);
     std::string attach_error;           // why the last attach() failed (physical drives)
-    bool quick_timeout = true;
-    bool quick_disc = false;            // (that disconnect is pending)          // a selection timeout is followed by a disconnect interrupt (see select_and_transfer)
+    bool quick_timeout = true;          // a selection timeout is followed by a disconnect interrupt, if the EPS waits for one
+    bool quick_disc = false;            // (that disconnect is pending)
+    bool quick_wait = false;            // (a selection timed out: the disconnect comes if the EPS polls for it)
+    int quick_polls = 0;
     void raise(uint8_t code);           // queue an interrupt (status code)
 
 private:

@@ -264,7 +264,7 @@ uint8_t ScsiDevice::execute(const uint8_t *c, int, const std::vector<uint8_t> *o
 
 void Wd33c93::reset() {
     memset(regs, 0, sizeof regs);
-    addr = 0; aux = 0; irqs.clear(); buf.clear(); pos = 0; phase = IDLE; target = -1; quick_disc = false;
+    addr = 0; aux = 0; irqs.clear(); buf.clear(); pos = 0; phase = IDLE; target = -1; quick_disc = false; quick_wait = false;
     irq_update();
 }
 
@@ -294,7 +294,14 @@ bool Wd33c93::dreq() const {
 }
 
 uint8_t Wd33c93::read(int a) {
-    if (a == 0) return aux;
+    if (a == 0) {
+        // after a selection timeout the EPS polls for the disconnect that follows a command (see
+        // select_and_transfer): it comes once it has polled a while with nothing else pending
+        if (quick_wait && !(aux & AUX_INT) && irqs.empty() && ++quick_polls >= 2000) {
+            quick_wait = false; raise(0x85); quick_disc = true;
+        }
+        return aux;
+    }
     switch (addr) {
     case 0x19: return dma_read();
     case 0x17: {
@@ -367,6 +374,7 @@ void Wd33c93::finish(uint8_t status_byte) {
 
 void Wd33c93::command(uint8_t c) {
     uint8_t cc = c & 0x7f;
+    quick_wait = false;
     if (quick_disc) {      // the added disconnect, if it was not waited for: gone with the next command
         quick_disc = false;
         if ((aux & AUX_INT) && regs[0x17] == 0x85) { aux &= ~AUX_INT; next_irq(); irq_update(); }
@@ -411,8 +419,9 @@ void Wd33c93::select_and_transfer() {
         raise(0x42);          // selection timeout
         // (the EPS then waits for one more interrupt - the disconnect that follows a command - for
         //  500000 polls, about 3 s, before it tries the next ID: 20 s of start-up with one drive.
-        //  A disconnect right away lets it go on at once; it changes nothing else)
-        if (quick_timeout) { raise(0x85); quick_disc = true; }
+        //  The disconnect comes after 2000 of those polls, so that it goes on at once. It used to be
+        //  raised right away: an interrupt that could be pending when the EPS did not wait for it.)
+        if (quick_timeout) { quick_wait = true; quick_polls = 0; }
         return;
     }
     uint8_t op = regs[0x03];
