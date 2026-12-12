@@ -60,7 +60,7 @@ public:
 
     void feed_input(const float *lr, size_t frames, double rate);
     float in_peak = 0;
-    float input_gain = 4.0f;               // the sampling input's gain before the A/D (Options: Input level)
+    float input_gain = 1.0f;               // the sampling input's gain before the A/D (Settings: Input level)
 
     // MIDI In. Patch Select from another Ensoniq (controller 70: 0x40 left, 0x20 right) also works the
     // Patch Select input of the panel, so that the edit pages show it (OO / *O / O* / **) as with the
