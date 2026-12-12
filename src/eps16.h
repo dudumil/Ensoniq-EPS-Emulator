@@ -174,6 +174,14 @@ private:
     adc::Rng in_noise{5504};
     bool in_sar_made = false;
     int16_t convert_input();               // one conversion of the sampling input
+    // The input's compressor (before the sample and hold): the EPS samples companded. After sampling
+    // ("DATA BEING PROCESSED") the OS expands every sample: magnitudes up to half scale through a
+    // 2049-word table in the firmware, above that a straight line to full scale. The compressor is
+    // the inverse of that expansion, built from the ROM at run time (no table here): in_comp[y] = the
+    // compressed magnitude (0..4096) of an input magnitude y (0..4096).
+    std::vector<float> in_comp;
+    bool in_comp_made = false;
+    void make_input_compressor();
     void design_input_filter(int code);
     double input_filter_fc() const;        // the XR-1008's cutoff now (Hz)
     int unknown_budget = 300;

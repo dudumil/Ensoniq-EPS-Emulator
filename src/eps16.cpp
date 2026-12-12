@@ -118,6 +118,7 @@ void Eps16::set_wave_mb(int mb) {
 }
 
 bool Eps16::load_rom(const std::string &even, const std::string &odd) {
+    in_comp_made = false;                    // (the input compressor comes from the ROM)
     FILE *fe = u8fopen(even.c_str(), "rb"), *fo = u8fopen(odd.c_str(), "rb");
     if (!fe || !fo) { if (fe) fclose(fe); if (fo) fclose(fo); return false; }
     std::vector<uint8_t> e(0x8000), o(0x8000);
@@ -391,6 +392,39 @@ float Eps16::next_input() {
     return v;
 }
 
+void Eps16::make_input_compressor() {
+    in_comp_made = true;
+    in_comp.clear();
+    // the expansion table: the run of 2049 non-decreasing words from 0, in steps of at most 8 (half
+    // scale = 2048 in, about 1680 out), the longest one in the firmware
+    auto word = [&](size_t i) { return (int)((rom[i] << 8) | rom[i + 1]); };
+    size_t best = 0, best_at = 0, run = 0;
+    for (size_t i = 2; i + 1 < rom.size(); i += 2) {
+        const int d = word(i) - word(i - 2);
+        run = (d >= 0 && d <= 8) ? run + 1 : 0;
+        if (run > best) { best = run; best_at = i - run * 2; }
+    }
+    if (best < 2048 || word(best_at) != 0) { fprintf(stderr, "EPS: no input expansion table in the ROM (the input is not companded)\n"); return; }
+    std::vector<double> e(4097);                     // the OS's expansion, magnitude in -> out (13-bit units)
+    for (int m = 0; m <= 2048; m++) e[m] = word(best_at + 2 * m);
+    const double slope = (4095.0 - e[2048]) / 2047.0, off = e[2048] - 2048.0 * slope;   // (to full scale)
+    for (int m = 2049; m <= 4096; m++) e[m] = m * slope + off;
+    // its inverse (where several inputs give one output: their middle), sampled at 0..4096
+    std::vector<double> ys, ms;
+    for (int m = 0; m <= 4096; ) {
+        int k = m; while (k + 1 <= 4096 && e[k + 1] == e[m]) k++;
+        ys.push_back(e[m]); ms.push_back(0.5 * (m + k)); m = k + 1;
+    }
+    ms[0] = 0;
+    in_comp.resize(4097);
+    size_t j = 0;
+    for (int y = 0; y <= 4096; y++) {
+        while (j + 2 < ys.size() && ys[j + 1] < y) j++;
+        const double t = ys[j + 1] > ys[j] ? (y - ys[j]) / (ys[j + 1] - ys[j]) : 0;
+        in_comp[y] = (float)std::clamp(ms[j] + t * (ms[j + 1] - ms[j]), 0.0, 4096.0);
+    }
+}
+
 int16_t Eps16::convert_input() {
     // The DOC II's A/D (ICS1399 data sheet): a 13-bit R-2R ladder (A/D Iout, about 200 uA a step) into
     // an op amp virtual ground, an external comparator (A/D CMP) and the successive approximation
@@ -400,7 +434,15 @@ int16_t Eps16::convert_input() {
         in_sar.make(13, 5504, [](int j) { return 0.12 * std::sqrt(std::ldexp(1.0, j - 5)); }, 0.3, 0.9, false);
         in_sar_made = true;
     }
-    const double v = next_input() * input_gain + (0.3 / 4096.0) * in_noise.normal();
+    if (!in_comp_made) make_input_compressor();
+    double v = std::clamp((double)next_input() * input_gain, -1.0, 1.0);
+    if (!in_comp.empty()) {                          // the compressor
+        const double y = std::fabs(v) * 4096.0;
+        const int i = std::min((int)y, 4095);
+        const double c = in_comp[i] + (y - i) * (in_comp[i + 1] - in_comp[i]);
+        v = std::copysign(c / 4096.0, v);
+    }
+    v += (0.3 / 4096.0) * in_noise.normal();
     return (int16_t)(in_sar.convert(std::clamp(v, -1.0, 1.0)) << 3);
 }
 
