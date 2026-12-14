@@ -43,6 +43,7 @@ int main(int argc, char **argv) {
     bool noscsi = false;
     struct AV { double t; int c, v; };
     std::vector<AV> avals;
+    double save_t = -1; std::string save_file, load_file;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "-r" && i + 1 < argc) romdir = argv[++i];
@@ -70,6 +71,10 @@ int main(int argc, char **argv) {
             raws.push_back(r);
         }
         else if (a == "--no-scsi") noscsi = true;
+        else if (a == "--save-state" && i + 1 < argc) {   // t:file  the machine's state at that time
+            std::string v = argv[++i]; size_t c = v.find(':'); save_t = atof(v.substr(0, c).c_str()); save_file = v.substr(c + 1);
+        }
+        else if (a == "--load-state" && i + 1 < argc) load_file = argv[++i];   // start from a save state
         else if (a == "-h" && i + 1 < argc) { scsi_files.push_back(argv[++i]); }
         else if (a == "-S" && i + 1 < argc) {   // t:id:path  SCSI drive attached while running (an .efa/.efe goes on a temporary hard disk)
             std::string v = argv[++i]; size_t c1 = v.find(':'), c2 = c1 == std::string::npos ? c1 : v.find(':', c1 + 1);
@@ -143,6 +148,13 @@ int main(int argc, char **argv) {
         if (err.empty()) sw.second = path; else fprintf(stderr, "%s\n", err.c_str());
     }
     if (!disk.empty() && !m.insert_disk(disk)) fprintf(stderr, "cannot open %s\n", disk.c_str());
+    if (!load_file.empty()) {
+        std::vector<uint8_t> d; FILE *f = fopen(load_file.c_str(), "rb");
+        if (f) { uint8_t b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) d.insert(d.end(), b, b + n); fclose(f); }
+        std::string why;
+        if (!m.load_state(d, &why)) { fprintf(stderr, "cannot load %s: %s\n", load_file.c_str(), why.c_str()); return 1; }
+        printf("[state loaded%s%s]\n", why.empty() ? "" : ": ", why.c_str());
+    }
     std::string lastd;
     std::vector<float> out;
     double step = 0.01;
@@ -151,6 +163,12 @@ int main(int argc, char **argv) {
     const bool show_ind = getenv("EPS_IND") != nullptr;   // instrument LED states on the display trace
     const double fdc_log_t = getenv("EPS_FDC_LOG") ? atof(getenv("EPS_FDC_LOG")) : -1;   // log floppy commands from time t
     for (double t = 0; t < secs; t += step) {
+        if (save_t >= 0 && t >= save_t - 1e-9) {
+            save_t = -1;
+            std::vector<uint8_t> d = m.save_state(); FILE *f = fopen(save_file.c_str(), "wb");
+            if (f) { fwrite(d.data(), 1, d.size(), f); fclose(f); }
+            printf("[state saved: %zu bytes]\n", d.size());
+        }
         if (fdc_log_t >= 0 && t >= fdc_log_t && !m.fdc.log) { m.fdc.log = true; fprintf(stderr, "[%.2f fdc log on]\n", t); }
         for (auto &e : evs) if (e.t >= t && e.t < t + step && e.code < 0x10000) m.panel.button(e.code, e.down);
         for (auto &sw : swaps) if (sw.first >= t && sw.first < t + step) { m.eject_disk(); m.insert_disk(sw.second); printf("[swap %s]\n", sw.second.c_str()); }

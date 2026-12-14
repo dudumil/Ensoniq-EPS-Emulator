@@ -33,6 +33,13 @@
 
 class Eps16 {
 public:
+    void snap(struct StateIO &s);          // save states (state_io.h)
+    // Save states: the whole machine (not the ROM, not the disks: the floppy goes back in from its
+    // file, the SCSI drives stay as they are). load_state() refuses a state made with other ROMs.
+    std::vector<uint8_t> save_state();
+    std::vector<uint8_t> save_state_raw();                     // (the same in two steps: the copy, quick,
+    static std::vector<uint8_t> pack_state(const std::vector<uint8_t> &raw);   //  and the packing, done without the machine)
+    bool load_state(const std::vector<uint8_t> &data, std::string *why = nullptr);
     Eps16();
     bool load_rom(const std::string &even, const std::string &odd);
     bool load_rom_dir(const std::string &dir);

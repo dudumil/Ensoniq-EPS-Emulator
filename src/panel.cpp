@@ -1,3 +1,4 @@
+#include "state_io.h"
 #include "panel.h"
 #include <cstdio>
 #include <cstring>
@@ -154,4 +155,12 @@ std::string Panel::annunciators() const {
     s += s.empty() ? "| " : " | ";
     add(ANN_RIGHT, ind3);
     return s;
+}
+
+// ------------------------------------------------------------------ save states
+void Panel::snap(StateIO &s) {
+    s.tag("PANL");
+    s(held, disp, attr, ind, ind2, ind3, meter, meter_a, meter_peak, meter_follow, cx, mode60, attr_active, field_start,
+      field_end, field_old_end, field_writes, field_open, field_rewrite, pending);
+    updates++;
 }

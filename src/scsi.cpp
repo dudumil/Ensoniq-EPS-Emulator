@@ -1,3 +1,4 @@
+#include "state_io.h"
 #include "u8file.h"
 #include "scsi.h"
 #include "hfe_image.h"
@@ -545,4 +546,10 @@ std::string Wd33c93::attach_dir(const std::string &dir, int host_id) {
     }
     if (ec) report += "cannot read the folder " + dir + "\n";
     return report;
+}
+
+// ------------------------------------------------------------------ save states
+void Wd33c93::snap(StateIO &s) {
+    s.tag("SCSI");
+    s(phase, regs, addr, aux, irqs, buf, pos, xfer_left, target, cdb, cdb_len, irq_state);
 }

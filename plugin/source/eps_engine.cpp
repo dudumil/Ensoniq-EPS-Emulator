@@ -440,7 +440,18 @@ void EpsEngine::power_reset() {
 std::string EpsEngine::floppy_path() const { return floppy; }
 std::vector<std::string> EpsEngine::scsi_paths() const { return scsi_list; }
 
-std::vector<uint8_t> EpsEngine::machine_state() { return {}; }   // (no save states for the EPS Classic yet: a project boots again)
+std::vector<uint8_t> EpsEngine::machine_state() {
+    std::vector<uint8_t> raw;
+    {
+        std::lock_guard<std::mutex> g(g_mx);
+        if (!ok || !m) return raw;
+        activate();                        // (the CPU registers are in Musashi's globals)
+        run_commands();
+        if (m->fdc.dirty) m->fdc.save();   // the state takes the floppy back from its file
+        raw = m->save_state_raw();
+    }
+    return Eps16::pack_state(raw);         // (packed without holding up the audio thread)
+}
 
 void EpsEngine::restore(const std::string &fl, const std::vector<std::string> &scsi, const std::vector<uint8_t> &machine) {
     push(cmd_mx, cmds, [this, fl, scsi, machine](Eps16 &a) {
@@ -462,7 +473,18 @@ void EpsEngine::restore(const std::string &fl, const std::vector<std::string> &s
             if (a.fdc.dirty) a.fdc.save();
             if (a.fdc.load(fl)) floppy = fl;
         }
-        (void)machine;
+        if (!machine.empty()) {                      // the machine as it was when the project was saved
+            std::string why;
+            if (a.load_state(machine, &why)) {
+                floppy = a.fdc.has_disk() ? a.fdc.path : std::string();
+                a.audio.clear(); a.audio_aux.clear();
+                set_status(why.empty() ? "Resumed where the project was saved" : "Resumed where the project was saved (" + why + ")");
+                return;
+            }
+            set_status("The saved machine state could not be used (" + why + "): the EPS restarted");
+            a.reset();
+            return;
+        }
         if (any || !fl.empty()) a.reset();           // the OS looks for SCSI devices when it boots
     });
 }

@@ -96,6 +96,18 @@ bool NativeMenu::init(SDL_Window *w, bool kb) {
     AppendMenuW(scsi, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(scsi, MF_STRING, SCSI_PHYSICAL, L"&Drives and Physical Drives...");
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)scsi, L"&SCSI");
+    HMENU states = CreatePopupMenu(), ssave = CreatePopupMenu(), sload = CreatePopupMenu();
+    for (int i = 0; i < 8; i++) {
+        wchar_t t[64];
+        swprintf(t, 64, L"Slot &%d\tCtrl+Shift+%d", i + 1, i + 1); AppendMenuW(ssave, MF_STRING, STATE_SAVE_0 + i, t);
+        swprintf(t, 64, L"Slot &%d\tCtrl+%d", i + 1, i + 1);       AppendMenuW(sload, MF_STRING, STATE_LOAD_0 + i, t);
+    }
+    AppendMenuW(states, MF_POPUP, (UINT_PTR)ssave, L"&Save State");
+    AppendMenuW(states, MF_POPUP, (UINT_PTR)sload, L"&Load State");
+    AppendMenuW(states, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(states, MF_STRING, STATE_FOLDER, L"Open States &Folder");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)states, L"S&tates");
+    save_menu = ssave; load_menu = sload;
     int cw, ch; SDL_GetWindowSize(w, &cw, &ch);
     SetMenu(h, bar);
     SDL_SetWindowSize(w, cw, ch);          // keep the client area (SDL accounts for the menu bar)
@@ -115,7 +127,20 @@ NativeMenu::Cmd NativeMenu::command(const SDL_Event &e) const {
     if (id == EXPORT_WAVS || id == FLOPPY_PAGE || id == FLOPPY_FOLDER || id == SCSI_LIBRARY || id == SCSI_LIB_FOLDER) return (Cmd)id;
     if (id >= SCSI_CREATE_0 && id < SCSI_CREATE_0 + N_NEW_DRIVE_MB) return (Cmd)id;
     if (id >= COLOUR_0 && id < COLOUR_0 + N_DISPLAY_COLOURS) return (Cmd)id;
+    if ((id >= STATE_SAVE_0 && id <= STATE_SAVE_LAST) || (id >= STATE_LOAD_0 && id <= STATE_LOAD_LAST) || id == STATE_FOLDER) return (Cmd)id;
     return NONE;
+}
+
+void NativeMenu::set_state_slots(const std::string labels[8], const bool used[8]) {
+    if (!ok) return;
+    for (int i = 0; i < 8; i++) {
+        int n = MultiByteToWideChar(CP_UTF8, 0, labels[i].c_str(), -1, nullptr, 0);
+        std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+        if (n > 1) MultiByteToWideChar(CP_UTF8, 0, labels[i].c_str(), -1, &w[0], n);
+        std::wstring ws = w + L"\tCtrl+Shift+" + std::to_wstring(i + 1), wl = w + L"\tCtrl+" + std::to_wstring(i + 1);
+        ModifyMenuW((HMENU)save_menu, STATE_SAVE_0 + i, MF_BYCOMMAND | MF_STRING, STATE_SAVE_0 + i, ws.c_str());
+        ModifyMenuW((HMENU)load_menu, STATE_LOAD_0 + i, MF_BYCOMMAND | MF_STRING | (used[i] ? 0 : MF_GRAYED), STATE_LOAD_0 + i, wl.c_str());
+    }
 }
 
 void NativeMenu::set_display(bool lcd, int colour) {
@@ -165,6 +190,7 @@ std::string NativeMenu::choose_folder_dialog(const std::string &title) {
 extern bool mac_menu_init(Uint32 event_type, bool kb);
 extern void mac_menu_set_keyboard(bool shown);
 extern void mac_menu_set_display(bool lcd, int colour);
+extern void mac_menu_set_state_slots(const std::string labels[8], const bool used[8]);
 extern std::string mac_open_disk_dialog();
 extern std::string mac_choose_folder_dialog(const std::string &title);
 extern void mac_set_aspect(SDL_Window *w, int aw, int ah);
@@ -183,6 +209,7 @@ NativeMenu::Cmd NativeMenu::command(const SDL_Event &e) const {
 }
 void NativeMenu::set_keyboard(bool shown) { if (ok) mac_menu_set_keyboard(shown); }
 void NativeMenu::set_display(bool lcd, int colour) { if (ok) mac_menu_set_display(lcd, colour); }
+void NativeMenu::set_state_slots(const std::string l[8], const bool u[8]) { if (ok) mac_menu_set_state_slots(l, u); }
 void NativeMenu::set_aspect(int w, int h) { if (win) mac_set_aspect(win, w, h); }
 std::string NativeMenu::open_disk_dialog() { return mac_open_disk_dialog(); }
 std::string NativeMenu::choose_folder_dialog(const std::string &t) { return mac_choose_folder_dialog(t); }
@@ -194,6 +221,7 @@ bool NativeMenu::init(SDL_Window *w, bool) { win = w; return false; }
 NativeMenu::Cmd NativeMenu::command(const SDL_Event &) const { return NONE; }
 void NativeMenu::set_keyboard(bool) {}
 void NativeMenu::set_display(bool, int) {}
+void NativeMenu::set_state_slots(const std::string *, const bool *) {}
 void NativeMenu::set_aspect(int, int) {}   // the program corrects the size after a resize
 std::string NativeMenu::open_disk_dialog() { return ""; }
 std::string NativeMenu::choose_folder_dialog(const std::string &title) {

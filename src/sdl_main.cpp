@@ -15,6 +15,7 @@
 #include "settings.h"
 #include "midi_pacer.h"
 #include "safe_start.h"
+#include "state_slots.h"
 #include "floppy_page.h"
 #include "scsi_page.h"
 #include "display_colours.h"
@@ -1517,6 +1518,32 @@ int main(int argc, char **argv) {
         if (readonly || !m.fdc.dirty) return;
         if (m.fdc.save()) { status = "Disk saved: " + m.fdc.path; status_t = SDL_GetTicks(); }
     };
+    // ---- save states (States menu, Ctrl+Shift+1..8 = save, Ctrl+1..8 = load); the machine lock is held
+    auto refresh_state_slots = [&]() {
+        if (pref_dir.empty()) return;
+        std::string l[8]; bool u[8];
+        for (int i = 0; i < 8; i++) l[i] = state_slots::label(pref_dir, i, &u[i]);
+        nmenu.set_state_slots(l, u);
+    };
+    auto state_slot = [&](int slot, bool save) {
+        status_t = SDL_GetTicks();
+        if (pref_dir.empty()) { status = "No settings folder: save states are not available"; return; }
+        const std::string f = state_slots::path(pref_dir, slot), n = std::to_string(slot + 1);
+        if (save) {
+            save_disk();                                // (the state takes the floppy back from its file)
+            status = state_slots::write(f, m.save_state()) ? "State saved in slot " + n : "Cannot write " + f;
+            refresh_state_slots();
+            return;
+        }
+        std::vector<uint8_t> d;
+        if (!state_slots::read(f, d)) { status = "Slot " + n + " is empty"; return; }
+        save_disk();
+        std::string why;
+        if (!m.load_state(d, &why)) { status = "Cannot load slot " + n + ": " + why; return; }
+        held_button = -1; held_key = -1; held_ctl = -1;
+        status = "State " + n + " loaded" + (why.empty() ? std::string() : "  (" + why + ")");
+    };
+    refresh_state_slots();
 
     auto shortcut = [&](SDL_Keycode kc) -> int {
         switch (kc) {
@@ -1591,7 +1618,10 @@ int main(int argc, char **argv) {
                     case NativeMenu::SCSI_LIB_FOLDER: want_scsi_lib_folder = true; break;
                     case NativeMenu::RECORD_WAV: want_record = true; break;
                     case NativeMenu::EXPORT_WAVS: want_export = true; break;
+                    case NativeMenu::STATE_FOLDER: if (!pref_dir.empty()) state_slots::open_folder(pref_dir); break;
                     default:
+                        if (mc >= NativeMenu::STATE_SAVE_0 && mc <= NativeMenu::STATE_SAVE_LAST) state_slot(mc - NativeMenu::STATE_SAVE_0, true);
+                        if (mc >= NativeMenu::STATE_LOAD_0 && mc <= NativeMenu::STATE_LOAD_LAST) state_slot(mc - NativeMenu::STATE_LOAD_0, false);
                         if (mc >= NativeMenu::SCSI_CREATE_0 && mc < NativeMenu::SCSI_CREATE_0 + N_NEW_DRIVE_MB)
                             create_drive((unsigned)NEW_DRIVE_MB[mc - NativeMenu::SCSI_CREATE_0]);
                         if (mc >= NativeMenu::COLOUR_0 && mc < NativeMenu::COLOUR_0 + N_DISPLAY_COLOURS) {   // View > Colour
@@ -1906,6 +1936,7 @@ int main(int argc, char **argv) {
                         if (cb >= 0) { held_kbd_button[sc] = cb; btn(cb, true); break; }
                     }
                     if (down && (e.key.keysym.mod & KMOD_CTRL)) {
+                        if (kc >= SDLK_1 && kc <= SDLK_8) { state_slot((int)(kc - SDLK_1), (e.key.keysym.mod & KMOD_SHIFT) != 0); break; }
                         if (kc == SDLK_o) want_options = true;
                         if (kc == SDLK_d) { if (e.key.keysym.mod & KMOD_SHIFT) want_scsi_lib = true; else want_floppy = true; }   // the Floppy page / SCSI > Drive Library
                         if (kc == SDLK_x && (e.key.keysym.mod & KMOD_SHIFT)) want_oex = true;   // the OEX page
@@ -1945,6 +1976,9 @@ int main(int argc, char **argv) {
                     else if (ab.second == 1004) { lk.unlock(); open_drop(O_NEWMAKE); lk.lock(); }   // test: create a drive
                     else if (ab.second == 1002) want_kb_toggle = true;                       // test: keyboard strip
                     else if (ab.second == 1001) want_apply = true;                          // test: apply options
+                    else if (ab.second >= 4000 && ab.second < 4208) {                       // test: save (40xx) / load (41xx) state slot xx
+                        state_slot(ab.second % 100, ab.second < 4100); ab.first = -1e30; continue;
+                    }
                     else if (ab.second >= 2000) press_key(ab.second - 2000, true, 100);   // test: key on
                     else btn(ab.second, true);
                     ab.first = -(emu_t + 0.1);

@@ -10,6 +10,7 @@ static Uint32 g_event = 0;
 static NSMenuItem *g_kb_item = nil;
 static NSMenuItem *g_screen_items[2] = { nil, nil };
 static NSMenuItem *g_colour_items[N_DISPLAY_COLOURS] = {};
+static NSMenuItem *g_save_items[8] = {}, *g_load_items[8] = {};
 
 @interface EmuMenuTarget : NSObject
 - (void)openDisk:(id)sender;
@@ -134,7 +135,28 @@ bool mac_menu_init(Uint32 event_type, bool kb) {
         [add_item(scsi, @"Drives and Physical Drives…", @selector(pickTag:), @"") setTag:12];
         NSMenuItem *scsiItem = [[NSMenuItem alloc] initWithTitle:@"SCSI" action:nil keyEquivalent:@""];
         [scsiItem setSubmenu:scsi];
-        [bar insertItem:scsiItem atIndex:at];
+        [bar insertItem:scsiItem atIndex:at++];
+
+        NSMenu *states = [[NSMenu alloc] initWithTitle:@"States"];
+        NSMenu *ssave = [[NSMenu alloc] initWithTitle:@"Save State"], *sload = [[NSMenu alloc] initWithTitle:@"Load State"];
+        [sload setAutoenablesItems:NO];
+        for (int i = 0; i < 8; i++) {
+            NSString *t = [NSString stringWithFormat:@"Slot %d", i + 1], *k = [NSString stringWithFormat:@"%d", i + 1];
+            g_save_items[i] = add_item(ssave, t, @selector(pickTag:), k);
+            [g_save_items[i] setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagShift];
+            [g_save_items[i] setTag:70 + i];
+            g_load_items[i] = add_item(sload, t, @selector(pickTag:), k);
+            [g_load_items[i] setTag:80 + i];
+        }
+        NSMenuItem *saveItem = [[NSMenuItem alloc] initWithTitle:@"Save State" action:nil keyEquivalent:@""];
+        [saveItem setSubmenu:ssave]; [states addItem:saveItem];
+        NSMenuItem *loadItem = [[NSMenuItem alloc] initWithTitle:@"Load State" action:nil keyEquivalent:@""];
+        [loadItem setSubmenu:sload]; [states addItem:loadItem];
+        [states addItem:[NSMenuItem separatorItem]];
+        [add_item(states, @"Open States Folder", @selector(pickTag:), @"") setTag:88];
+        NSMenuItem *statesItem = [[NSMenuItem alloc] initWithTitle:@"States" action:nil keyEquivalent:@""];
+        [statesItem setSubmenu:states];
+        [bar insertItem:statesItem atIndex:at];
         return true;
     }
 }
@@ -185,4 +207,12 @@ void mac_set_aspect(SDL_Window *w, int aw, int ah) {
 void mac_menu_set_display(bool lcd, int colour) {
     for (int i = 0; i < 2; i++) if (g_screen_items[i]) [g_screen_items[i] setState:(i == (lcd ? 1 : 0)) ? NSControlStateValueOn : NSControlStateValueOff];
     for (int i = 0; i < N_DISPLAY_COLOURS; i++) if (g_colour_items[i]) [g_colour_items[i] setState:i == colour ? NSControlStateValueOn : NSControlStateValueOff];
+}
+
+void mac_menu_set_state_slots(const std::string labels[8], const bool used[8]) {
+    for (int i = 0; i < 8; i++) {
+        NSString *t = [NSString stringWithUTF8String:labels[i].c_str()];
+        if (g_save_items[i]) [g_save_items[i] setTitle:t];
+        if (g_load_items[i]) { [g_load_items[i] setTitle:t]; [g_load_items[i] setEnabled:used[i]]; }
+    }
 }

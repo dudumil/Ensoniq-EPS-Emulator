@@ -1,3 +1,4 @@
+#include "state_io.h"
 #include <cstdlib>
 #include <cstdio>
 #include "duart.h"
@@ -182,4 +183,13 @@ void Duart::run(double clocks) {
             ch.rx_t = byte_clocks(c);
         }
     }
+}
+
+// ------------------------------------------------------------------ save states
+void Duart::snap(StateIO &s) {
+    s.tag("DUAR");
+    s(ip, opr, baud, ivr);
+    for (auto &c : chan) s(c.mr1, c.mr2, c.csr, c.sr, c.mrptr, c.rx_en, c.tx_en, c.rxq, c.fifo, c.fifo_n, c.thr, c.thr_full,
+                         c.tx_busy, c.tx_t, c.tx_sh, c.rx_t);
+    s(acr, imr, isr, ipcr, opcr, ctur, ctlr, counter, ct_running, ct_half, half_period_irq, ct_acc, irq_state);
 }

@@ -41,6 +41,7 @@ public:
     std::function<void(bool)> irq_cb;
     bool irq_pending() const { return !(m_irqv & 0x80); }
     void dump(FILE *f) const;
+    void snap(struct StateIO &s);          // save states (state_io.h)
 
 private:
     // The converters of each voice (data sheet, "ANALOG OUTPUTS"): the 12-bit volume ladder (VOLOUT,

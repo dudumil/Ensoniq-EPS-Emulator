@@ -1,4 +1,5 @@
 // Ensoniq EPS-16 Plus machine glue (see eps16.h for the memory map).
+#include "state_io.h"
 #include "u8file.h"
 #include "eps16.h"
 #include <cmath>
@@ -10,6 +11,9 @@
 #define DBG(name) ([]() { static const bool f = getenv(#name) != nullptr; return f; }())
 extern "C" {
 #include "m68k.h"
+unsigned int m68k_state_size(void);
+void m68k_state_save(void *dst);
+void m68k_state_load(const void *src);
 }
 
 Eps16 *g_machine = nullptr;
@@ -516,4 +520,57 @@ void Eps16::watch_patch_select(uint8_t b) {
     if (ps_got == 0) { ps_ctl = b; ps_got = 1; return; }
     ps_got = 0;                                             // (running status: the next pair)
     if (ps_ctl == 70) set_patch((b & 0x40) != 0, (b & 0x20) != 0);
+}
+
+// ------------------------------------------------------------------ save states
+static uint64_t rom_id(const std::vector<uint8_t> &rom) {
+    uint64_t h = 1469598103934665603ull; for (uint8_t b : rom) h = (h ^ b) * 1099511628211ull; return h;
+}
+
+void Eps16::snap(StateIO &s) {
+    s.tag("EPS ");
+    std::vector<uint8_t> cpu(m68k_state_size());
+    if (s.saving) m68k_state_save(cpu.data());
+    s(cpu);
+    if (!s.saving && s.ok && cpu.size() == m68k_state_size()) m68k_state_load(cpu.data());
+    s.part(duart); s.part(fdc); s.part(dmac); s.part(doc); s.part(panel); s.part(scsi);
+    s.tag("MEM ");
+    s(ram, wave);
+    if (!s.saving) { ram_mask = (uint32_t)ram.size() - 1; wave_words = (uint32_t)wave.size(); }
+    s(esp_out_port, op_pins, analog, patch_bits, total_cycles, disk_clock, midi_clock, samp_req, in_clock, doc_acc, duart_acc);
+    s(boot_overlay, irq_duart, irq_dmac, irq_doc, ser_clock, ser_next, esp_rate, in_pos, in_last, dskchg, last_steps);
+    s(ps_status, ps_ctl, ps_got, in_flt, in_flt_code, in_flt_rate);
+    s.part(dac);
+    s.tag("END ");
+    if (!s.saving)        // (the drives' activity counters are not in the state: a change would count as disk activity)
+        disk_act = fdc.activity + scsi.activity.load(std::memory_order_relaxed);
+}
+
+std::vector<uint8_t> Eps16::save_state_raw() {
+    StateIO s; s.saving = true;
+    s.out.reserve(ram.size() + wave.size() * 2 + (1 << 20));
+    uint64_t id = rom_id(rom); s(id);
+    std::string disk = fdc.has_disk() ? fdc.path : std::string(); s(disk);
+    snap(s);
+    return std::move(s.out);
+}
+std::vector<uint8_t> Eps16::pack_state(const std::vector<uint8_t> &raw) { return StateIO::pack(raw, "EPS"); }
+std::vector<uint8_t> Eps16::save_state() { return pack_state(save_state_raw()); }
+
+bool Eps16::load_state(const std::vector<uint8_t> &data, std::string *why) {
+    auto fail = [&](const char *w) { if (why) *why = w; return false; };
+    std::vector<uint8_t> raw;
+    if (!StateIO::unpack(data, "EPS", raw)) return fail("not an EPS save state (or a damaged one)");
+    StateIO s; s.saving = false; s.p = raw.data(); s.e = raw.data() + raw.size();
+    uint64_t id = 0; std::string disk; s(id, disk);
+    if (!s.ok) return fail("damaged save state");
+    if (id != rom_id(rom)) return fail("the save state was made with other ROMs");
+    // the floppy: the one of the state goes back in from its file (unless it is in already)
+    bool missing = false;
+    if (!disk.empty() && (!fdc.has_disk() || fdc.path != disk)) missing = !insert_disk(disk);
+    else if (disk.empty() && fdc.has_disk()) eject_disk();
+    snap(s);
+    if (!s.ok) { reset(); return fail("damaged save state (the machine was restarted)"); }
+    if (why) *why = missing ? "the disk " + disk + " was not found: the drive is empty" : std::string();
+    return true;
 }

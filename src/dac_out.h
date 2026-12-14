@@ -29,6 +29,7 @@
 
 class DacOut {
 public:
+    void snap(struct StateIO &s);          // save states (state_io.h)
     enum Model { IDEAL = 0, TDA1541A = 1, DOC2 = 2 };
     static const int CH = 10;           // main L/R, then the OEX-8's eight outputs
 

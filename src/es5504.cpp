@@ -1,4 +1,5 @@
 #include "es5504.h"
+#include "state_io.h"
 #include "adc_in.h"
 #include <algorithm>
 #include <cmath>
@@ -221,4 +222,10 @@ void ES5504::dump(FILE *f) const {
         fprintf(f, " v%02d cr=%02x fc=%04x start=%05x end=%05x acc=%05x.%03x vol=%03x k1=%03x k2=%03x ca=%02x\n", n, v.control,
                 v.fc, v.start >> 9, v.end >> 9, v.accum >> 9, v.accum & 511, v.vol >> 4, v.k1 >> 4, v.k2 >> 4, v.ca);
     }
+}
+
+// ------------------------------------------------------------------ save states
+void ES5504::snap(StateIO &s) {
+    s.tag("DOC2");
+    s(m_voice, m_active, m_irqv, m_page, m_adc);
 }

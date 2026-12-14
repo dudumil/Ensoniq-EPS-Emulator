@@ -57,6 +57,7 @@ ScsiDevice::Type scsi_guess_type(const std::string &path);
 
 class Wd33c93 {
 public:
+    void snap(struct StateIO &s);          // save states (state_io.h)
     void reset();
     // host interface ($FC5001 = address register / auxiliary status, $FC5003 = data)
     uint8_t read(int a);

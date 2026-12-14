@@ -29,6 +29,7 @@
 
 class Panel {
 public:
+    void snap(struct StateIO &s);          // save states (state_io.h)
     int  meter_follow = 0;
     bool eps = false;      // EPS-16 Plus: $73 (meter) takes one argument
     bool rack = false;                     // identify as the rack unit ($FC query answered with $01)

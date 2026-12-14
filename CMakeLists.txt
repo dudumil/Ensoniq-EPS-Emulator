@@ -26,7 +26,7 @@ set(SDL2_SOURCE_DIR "" CACHE PATH "Local SDL2 source tree (empty = download) for
 
 # --- Musashi 68000 core
 add_library(musashi STATIC
-  musashi/m68kcpu.c musashi/m68kops.c musashi/m68kdasm.c musashi/softfloat/softfloat.c)
+  musashi/m68kcpu.c musashi/m68kops.c musashi/m68kdasm.c musashi/m68kstate.c musashi/softfloat/softfloat.c)
 target_include_directories(musashi PUBLIC musashi musashi/softfloat src)
 
 # --- machine core
