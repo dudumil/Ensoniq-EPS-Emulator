@@ -8,8 +8,11 @@ system from a floppy image (tested with OS 2.49) on an emulated MC68000 at 8 MHz
 voice generator, 68681 DUART, HD68450 DMA controller, WD1772 floppy controller and WD33C93 SCSI.
 Nothing of the OS is faked.
 
+Available as an app for **Windows** and **macOS** (Apple Silicon and Intel), as a **VST3 instrument plug-in**
+for both and as an **Audio Unit** for Logic Pro and GarageBand, with installers or as portable packages.
+
 It started from the [EPS-16 Plus emulator](https://github.com/dudumil/Ensoniq-EPS-16-Plus-Emulator)
-and shares its front end (options, SCSI drives, disk handling).
+and shares its front end (settings, SCSI drives, disk pages, save states).
 
 ## What works
 
@@ -20,25 +23,47 @@ and shares its front end (options, SCSI drives, disk handling).
   the 4-pole filter, linear volume, loop / bi-directional / one-shot modes, the voice interrupts the
   OS uses as a timer, the panner and its output channels.
 - **Sampling** from the audio interface (or a WAV file): the DUART timer paces DMA channel 0 from the
-  DOC's A/D, as on the real unit, in continue mode for samples longer than 64K words.
-  Options > Sampler Input > Input level (0 to +24 dB).
+  DOC's A/D, as on the real unit, in continue mode for samples longer than 64K words, through the
+  EPS's input compander, so samples come out clean. Settings › Input level (0 to +24 dB).
 - **OEX-8** output expander: menu OEX, each of its 8 outputs off, mixed into the main outputs or sent
   to an output of the audio device.
 - **SCSI** (SP-2 interface): hard disk and CD-ROM images (CD-ROMs in 512-byte blocks, as the EPS reads
   them), FORMAT SCSI DRIVE, COPY OS TO SCSI DRIVE, booting from SCSI. Images go in the `scsi` folder
   (`HD0.img` ... `CD5.iso`; the EPS itself is ID 3) or are mounted from menu SCSI; the EPS looks for
   drives when it starts, so reset it after a change. On the EPS: CMD > System > CHANGE STORAGE DEVICE.
+- **Floppy Disks** and **SCSI Drives** pages (see below), **save states** (8 slots, States menu:
+  Ctrl+Shift+1…8 saves, Ctrl+1…8 loads) and **Export Samples to WAV** (File menu).
+- **Fast loading and saving:** while a file loads or saves the EPS runs as fast as the computer allows,
+  with the sound muted meanwhile (Settings › Loading / saving).
+- **MIDI In and Out**, MIDI Out at the MIDI cable's real rate.
+- **Display colours** (View › Colour): besides the original, red, yellow, green, blue, pink, white,
+  orange or purple.
 - The front panel: buttons, the data entry and volume sliders, Patch Select, the display, the
-  instrument LEDs, the floppy drive; MIDI in and out; the on-screen keyboard and wheels.
+  instrument LEDs, the floppy drive; the on-screen keyboard and wheels.
 
-Not done yet: the VST3 plug-in for this machine.
+## Download
+
+Get the latest release from the [Releases](../../releases) page. Each system has an **installer**
+(with an uninstaller) and a **portable** package (a folder to unzip anywhere, nothing installed).
+
+| | Installer | Portable |
+|---|---|---|
+| **Windows** (64-bit) | `EPS-Emulator-Windows-Setup.zip` | `EPS-Emulator-Windows-Portable.zip` |
+| **macOS** (Apple Silicon and Intel, 11 or later) | `EPS-Emulator-macOS-Installer.zip` | `EPS-Emulator-macOS-Portable.zip` |
+
+The installers ask for **your own ROMs and OS disk** (the upper and lower firmware and the OS disk
+image, in either order) and copy them into the program's `roms` folder. They are not signed: on
+Windows, if SmartScreen stops the installer, click *More info* › *Run anyway*; on macOS, right-click
+it › **Open**. The portable packages hold `eps.exe` / `EPS.app`, the command-line version, the VST3
+(and on macOS the Audio Unit) and the `roms` and `scsi` folders.
 
 ## You need your own ROM and OS disk
 
 Put the two ROM halves (`EPSm-2_41-upper.bin` / `EPSm-2_41-lower.bin`, or `eps-upper` / `eps-lower`,
-`u27` / `u26`) and an OS disk image (`eps_os249.img`) in the `roms` folder. They are not included.
+`u27` / `u26`) and an OS disk image (`eps_os249.img`) in the `roms` folder next to the program. They
+are not included.
 
-## Disk Library and Drive Library
+## Floppy Disks and SCSI Drives pages
 
 - **Floppy › Disk Library** (Ctrl+D): the floppy images of a folder drawn as 3.5" disks, with a label carrying
   the disk ID and its files (or a picture of the real label). Click one to put it in the drive.
@@ -50,15 +75,18 @@ Put the two ROM halves (`EPSm-2_41-upper.bin` / `EPSm-2_41-lower.bin`, or `eps-u
 
 ## VST3 plug-in and Audio Unit
 
-`plugin/` builds a VST3 instrument (and on macOS an Audio Unit, the VST3 in Steinberg's AU wrapper):
-**EPS Emulator**. It uses the app's ROMs, OS disk and settings (`eps.cfg`): run the app once first.
+**EPS Emulator**, a VST3 instrument (Windows and macOS) and an Audio Unit (macOS: Logic Pro,
+GarageBand; the VST3 in Steinberg's AU wrapper, it works the same way). The installers put them in
+place. It uses the app's ROMs, OS disk and settings (`eps.cfg`): run the app once first.
 
 - Outputs: Main plus the OEX-8's eight outputs in pairs (OEX 1-2 ... 7-8: mixed into Main until the host
   activates them); a stereo input for sampling; MIDI In and MIDI Out.
 - The editor has tabs at the top: **Panel**, **Floppy disks** (Disk Library) and **SCSI drives** (Drive Library).
   Disks can also be dropped on the panel.
-- The project keeps the volume, the disks in use, the folders chosen in the tabs and the open tab. (No save
-  states yet: the EPS boots again when a project is opened.)
+- **Each project keeps its own machine:** the whole machine (memory, disks, settings) is saved with the
+  project, with the folders chosen in the tabs, and on reopening it carries on exactly where it was.
+
+To build it:
 
 ```sh
 cmake -S plugin -B build-vst -DCMAKE_BUILD_TYPE=Release [-DVST3_SDK_ROOT=...] [-DSDL2_SOURCE_DIR=...]
@@ -70,21 +98,25 @@ cmake --build build-vst -j
 Needs a C++17 compiler, CMake and SDL2 (or `-DEPS16_BUNDLED_SDL=ON` to build it from source).
 
 ```sh
-cmake -S . -B build && cmake --build build -j     # app (eps16) and command-line version (eps16-cli)
+cmake -S . -B build && cmake --build build -j     # app (eps) and command-line version (eps-cli)
 ```
 
 Cross-compiling for Windows from Linux: see `mingw64.cmake.example`; link with `-static`
 (`-DCMAKE_EXE_LINKER_FLAGS=-static`) so that the program needs no MinGW DLLs.
 
-Panel lettering: `tools/make_panel_art.py` (FreeSans, and Microgramma D Extended Bold for
-"Performance Sampler Module" and the OEX-8 title when that font is found: `MICROGRAMMA=path`);
-options page font: `tools/make_ui_font.py` (`third_party/fonts/CYRVETIC.TTF`, not in the repository).
-The generated headers are in `src/`.
+On macOS, `./build-mac.sh` builds the app, the VST3 and the Audio Unit and makes both packages. The
+Windows packages are made by `installer/windows/package.sh`; `.github/workflows/windows.yml` shows the
+whole cross-compiled build.
+
+Panel and page lettering: `tools/make_panel_art.py` and `tools/make_ui_font.py` (GNU FreeSans); the
+generated headers are in `src/`.
 
 ## Credits and licences
 
 - This program is free software under the **GNU GPL v3** (`LICENSE`).
-- **Musashi** 68000 core by Karl Stenerud; **RtMidi/RtAudio** by Gary P. Scavone; **SDL2** (zlib); GNU FreeFont
-  FreeSans; the 8x8 bitmap font by Daniel Hepper (public domain). Licence texts in `LICENSES/`.
+- **Musashi** 68000 core by Karl Stenerud; **RtMidi/RtAudio** by Gary P. Scavone; **SDL2** (zlib); **VST3 SDK**
+  (MIT) and **VSTGUI** (BSD-3-Clause) by Steinberg; the macOS Audio Unit is built with Apple's
+  **AudioUnitSDK** (Apache 2.0); the Windows installer is made with **NSIS**; GNU FreeFont FreeSans; the
+  8x8 bitmap font by Daniel Hepper (public domain). Licence texts in `LICENSES/`.
 - Ensoniq and EPS are trademarks of their owners. This project is not affiliated with them; the ROM
   and OS are not included.
