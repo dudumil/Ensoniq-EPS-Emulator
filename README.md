@@ -1,3 +1,5 @@
+I started a [Patreon](https://www.patreon.com/cw/dudumil), in case you want to support me since at the moment I have no sources of income.
+
 # Ensoniq EPS Emulator
 
 ![The emulator with the EPS-M front panel](docs/screenshot.png)
