@@ -57,6 +57,14 @@ struct StateIO {
         if (memcmp(r, b, 4) != 0) ok = false;
     }
 
+    // a marker for a part added later: saving writes it; loading reads it only when it is there
+    // (an older state goes on without the part)
+    bool opt_tag(const char *t) {
+        if (saving) { bytes((void *)t, 4); return true; }
+        if (!ok || e - p < 4 || memcmp(p, t, 4) != 0) return false;
+        p += 4; return true;
+    }
+
     // ---- the packed block with its header
     static constexpr uint32_t VERSION = 1;
     // packs `raw`: [n][n literal bytes] or [0x80|n][byte] (a run of n+3 equal bytes), n < 128; long
