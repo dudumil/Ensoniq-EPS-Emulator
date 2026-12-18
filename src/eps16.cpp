@@ -73,7 +73,9 @@ Eps16::Eps16() {
     // +-32767; the sliders and the pedal give 0..+full scale, the sampling input is centred on 0
     doc.read_adc = [this]() -> int16_t {
         int sel = ((op_pins >> 6) & 1) | (((op_pins >> 4) & 1) << 1) | (((op_pins >> 5) & 1) << 2);
-        if (sel == AN_SAMPLE) {
+        // the sampling input is on two of the mux's inputs (X4 and X6): at the lower sampling rates the
+        // OS needs AN1 for the input filter's clock (U37) and samples with AN1 low - channel 4
+        if (sel == AN_SAMPLE || sel == AN_SAMPLE_LO) {
             return convert_input();
         }
         if (sel == AN_PATCH) {

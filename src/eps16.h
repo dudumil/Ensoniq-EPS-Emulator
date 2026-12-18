@@ -121,7 +121,7 @@ public:
     // -8192 / -16384 / -24576: none above, then RIGHT, LEFT, both (set_patch)
     uint8_t patch_bits = 0;                // bit 0 left, bit 1 right
     void set_patch(bool left, bool right) { patch_bits = (left ? 1 : 0) | (right ? 2 : 0); }
-    enum { AN_PITCH = 0, AN_PATCH = 1, AN_MOD = 2, AN_VOLUME = 3, AN_REF = 4, AN_DATA = 5, AN_SAMPLE = 6, AN_PEDAL = 7 };
+    enum { AN_PITCH = 0, AN_PATCH = 1, AN_MOD = 2, AN_VOLUME = 3, AN_SAMPLE_LO = 4, AN_DATA = 5, AN_SAMPLE = 6, AN_PEDAL = 7 };
     uint16_t analog[8] = { 512, 0, 0, 1023, 512, 627, 512, 1023 };
 
     bool trace_io = false, trace_unknown = true;
