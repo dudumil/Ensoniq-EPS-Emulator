@@ -70,6 +70,7 @@ lab('Sequencer', 534, 376.0, 15.5, 'l', 'b')
 lab('Patch Selects', 120, 527.5, 15.5, 'l', 'b')
 lab('Instrument · Tracks', 257.5, 527.5, 15.5, 'l', 'b')
 lab('Data Entry', 535, 527.5, 15.5, 'l', 'b')
+lab('SCSI Activity', 709.5, 345.0, 12.5, 'c')   # (under the SCSI LED over the floppy drive)
 lab('Performance Sampler Module', 507.2, 351.5, 18.1, 'r', 'mg')   # (about half the display's width, ending with it, as on the EPS-M)
 
 fonts = {}

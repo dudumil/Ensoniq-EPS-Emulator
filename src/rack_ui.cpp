@@ -382,8 +382,10 @@ void RackUI::draw(const RackState &s, VfdRenderer &vfd) {
         led(PU(728.05f), PV(420.6f), 5, 22, 0xffa020, s.drive_busy);
     }
 
-    // (no SCSI activity LED on the EPS-M front panel)
+    // ---- SCSI activity LED over the floppy drive (as on the EPS-16 Plus and ASR-10 emulators): blinks
+    //      while the bus is in use, slowly while reading (4 Hz) and fast while writing (10 Hz)
     last_scsi_lit = scsi_led(s);
+    led(PU(709.5f), PV(337), 14, 8, 0xff2a1a, last_scsi_lit);
 
     // ---- legends
     int i = 0;
