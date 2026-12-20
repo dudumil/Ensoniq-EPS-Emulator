@@ -62,8 +62,8 @@ if(EPS16_GUI)
       MACOSX_BUNDLE TRUE
       OUTPUT_NAME "EPS"
       MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/src/mac/Info.plist.in
-      MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0"
-      MACOSX_BUNDLE_BUNDLE_VERSION "1.0")
+      MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0.1"
+      MACOSX_BUNDLE_BUNDLE_VERSION "1.0.1")
     target_sources(eps PRIVATE src/mac/eps.icns src/mac/menu_mac.mm)
     target_link_libraries(eps "-framework Cocoa")
     set_source_files_properties(src/mac/eps.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
