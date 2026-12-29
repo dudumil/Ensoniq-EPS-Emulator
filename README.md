@@ -10,8 +10,9 @@ system from a floppy image (tested with OS 2.49) on an emulated MC68000 at 8 MHz
 voice generator, 68681 DUART, HD68450 DMA controller, WD1772 floppy controller and WD33C93 SCSI.
 Nothing of the OS is faked.
 
-Available as an app for **Windows** and **macOS** (Apple Silicon and Intel), as a **VST3 instrument plug-in**
-for both and as an **Audio Unit** for Logic Pro and GarageBand, with installers or as portable packages.
+Available as an app for **Windows**, **macOS** (Apple Silicon and Intel) and **Linux** (x86_64), as a **VST3
+instrument plug-in** for all three and as an **Audio Unit** for Logic Pro and GarageBand, with installers
+(Windows and macOS) or as portable packages.
 
 It started from the [EPS-16 Plus emulator](https://github.com/dudumil/Ensoniq-EPS-16-Plus-Emulator)
 and shares its front end (settings, SCSI drives, disk pages, save states).
@@ -45,19 +46,27 @@ and shares its front end (settings, SCSI drives, disk pages, save states).
 
 ## Download
 
-Get the latest release from the [Releases](../../releases) page. Each system has an **installer**
-(with an uninstaller) and a **portable** package (a folder to unzip anywhere, nothing installed).
+Get the latest release from the [Releases](../../releases) page. Windows and macOS have an
+**installer** (with an uninstaller) and a **portable** package (a folder to unzip anywhere, nothing
+installed); Linux has a portable package.
 
 | | Installer | Portable |
 |---|---|---|
 | **Windows** (64-bit) | `EPS-Emulator-Windows-Setup.zip` | `EPS-Emulator-Windows-Portable.zip` |
 | **macOS** (Apple Silicon and Intel, 11 or later) | `EPS-Emulator-macOS-Installer.zip` | `EPS-Emulator-macOS-Portable.zip` |
+| **Linux** (x86_64, glibc 2.35 or later) | | `EPS-Emulator-Linux-x86_64.tar.gz` |
 
 The installers ask for **your own ROMs and OS disk** (the upper and lower firmware and the OS disk
 image, in either order) and copy them into the program's `roms` folder. They are not signed: on
 Windows, if SmartScreen stops the installer, click *More info* › *Run anyway*; on macOS, right-click
 it › **Open**. The portable packages hold `eps.exe` / `EPS.app`, the command-line version, the VST3
 (and on macOS the Audio Unit) and the `roms` and `scsi` folders.
+
+**Linux package:** unpack it anywhere (`tar xzf EPS-Emulator-Linux-x86_64.tar.gz`), copy your ROMs and OS disk
+into its `roms` folder and start `./eps`. It needs a 64-bit PC with glibc 2.35 or later (Ubuntu 22.04,
+Debian 12, Fedora 36...). Optional: `./install.sh` adds the program to your applications menu and the VST3
+plug-in to `~/.vst3`, for you only (`./install.sh --remove` takes them away). The menus are at the top of the
+window; the file and folder choosers use `zenity` or `kdialog`. More details: `README.txt` in the package.
 
 ## You need your own ROM and OS disk
 
@@ -77,9 +86,9 @@ are not included.
 
 ## VST3 plug-in and Audio Unit
 
-**EPS Emulator**, a VST3 instrument (Windows and macOS) and an Audio Unit (macOS: Logic Pro,
+**EPS Emulator**, a VST3 instrument (Windows, macOS and Linux) and an Audio Unit (macOS: Logic Pro,
 GarageBand; the VST3 in Steinberg's AU wrapper, it works the same way). The installers put them in
-place. It uses the app's ROMs, OS disk and settings (`eps.cfg`): run the app once first.
+place (on Linux, `./install.sh`). It uses the app's ROMs, OS disk and settings (`eps.cfg`): run the app once first.
 
 - Outputs: Main plus the OEX-8's eight outputs in pairs (OEX 1-2 ... 7-8: mixed into Main until the host
   activates them); a stereo input for sampling; MIDI In and MIDI Out.
@@ -110,7 +119,8 @@ Cross-compiling for Windows from Linux: see `mingw64.cmake.example`; link with `
 
 On macOS, `./build-mac.sh` builds the app, the VST3 and the Audio Unit and makes both packages. The
 Windows packages are made by `installer/windows/package.sh`; `.github/workflows/windows.yml` shows the
-whole cross-compiled build.
+whole cross-compiled build. The Linux package
+is made by `installer/linux/package.sh` (`.github/workflows/linux.yml` lists the libraries it needs).
 
 Panel and page lettering: `tools/make_panel_art.py` and `tools/make_ui_font.py` (GNU FreeSans); the
 generated headers are in `src/`.
