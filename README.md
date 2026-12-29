@@ -85,6 +85,8 @@ place. It uses the app's ROMs, OS disk and settings (`eps.cfg`): run the app onc
   activates them); a stereo input for sampling; MIDI In and MIDI Out.
 - The editor has tabs at the top: **Panel**, **Floppy disks** (Disk Library) and **SCSI drives** (Drive Library).
   Disks can also be dropped on the panel.
+- **Computer keyboard:** click the plug-in's window, then use the app's keys. The other keys and Ctrl / Cmd
+  shortcuts are left to the host; **Keyboard: on / off** at the top right gives all the keys back to it.
 - **Each project keeps its own machine:** the whole machine (memory, disks, settings) is saved with the
   project, with the folders chosen in the tabs, and on reopening it carries on exactly where it was.
 
