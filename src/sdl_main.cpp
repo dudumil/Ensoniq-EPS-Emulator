@@ -2115,14 +2115,23 @@ int main(int argc, char **argv) {
         bool blink_on = (t / 250) & 1;
         // Nothing to draw when nothing has changed: the display, LEDs, sliders, keys, status line and
         // the mouse are the same as in the last frame (with the options or a drive page open, and at
-        // least twice a second, it is drawn anyway). The window keeps its picture meanwhile.
+        // least every two seconds, it is drawn anyway). The window keeps its picture meanwhile.
         {
             static uint64_t last_key = 0;
             static uint32_t last_draw = 0;
             uint64_t k = 1469598103934665603ull;
             auto mix = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
-            mix(pv.updates); mix(t / 250); mix((uint64_t)(held_button + 1)); mix((uint64_t)(held_key + 1));
-            mix(has_disk); mix(drive_busy); mix(fdc_dirty); mix(scsi_act); mix(scsi_wr);
+            bool blinks = false;           // (LEDs, annunciators or characters that blink)
+            for (int i = 0; i < 16; i++) blinks |= pv.ind[i] % 3 == 2 || pv.ind2[i] % 3 == 2 || pv.ind3[i] % 3 == 2;
+            for (int i = 0; i < Panel::COLS; i++) blinks |= (pv.attr[i] & 4) != 0;
+            if (blinks) mix(t / 250);
+            mix(pv.updates); mix((uint64_t)(held_button + 1)); mix((uint64_t)(held_key + 1));
+            mix(has_disk); mix(drive_busy); mix(power_held); mix(fdc_dirty); mix(scsi_act); mix(scsi_wr);
+            {   // (the SCSI LED blinks for a moment after each access)
+                static uint32_t seen = 0, seen_t = 0;
+                if (scsi_act != seen) { seen = scsi_act; seen_t = t; }
+                if (t - seen_t < 400) mix(t / 25);
+            }
             for (const Ctl &c : controls) mix((uint64_t)(c.val * 1e6));
             for (int i = 0; i < KEYS; i++) mix(midi_view.note[i].load());
             mix(midi_view.bend.load()); mix(midi_view.mod.load());
@@ -2130,7 +2139,7 @@ int main(int argc, char **argv) {
             if (t - status_t < 12000) mix((t - status_t) / 100);
             int mx, my; const uint32_t mb = SDL_GetMouseState(&mx, &my); mix((uint64_t)mx << 32 | (uint32_t)my); mix(mb);
             mix(rec.active()); mix((uint64_t)H_cur);
-            const bool must = had_events || opts_open || phys.open || job.open || shot_at == -2 || t - last_draw > 500;
+            const bool must = had_events || opts_open || phys.open || job.open || scsi_open || floppy_open || shot_at == -2 || t - last_draw > 2000;
             if (!must && k == last_key) { SDL_Delay(15); continue; }
             last_key = k; last_draw = t;
         }
