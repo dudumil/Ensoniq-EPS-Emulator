@@ -8,6 +8,7 @@
 #include "ui_text.h"
 #include "oex_title.h"
 #include "native_menu.h"
+#include "free_notice.h"
 #include "win/eps_icon64.h"
 #include "audio_io.h"
 #include "search_dirs.h"
@@ -1042,6 +1043,8 @@ int main(int argc, char **argv) {
     Settings edit;                                  // settings being edited
     std::vector<std::string> midi_ins, midi_outs;
     NativeMenu nmenu;
+    FreeNotice notice;
+    notice.open = cfg.notice_seen != APP_VERSION && quit_at < 0;     // (not in the automatic tests)
     std::string opt_msg, scsi_note;
     enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_OX1, O_OX2, O_OX3, O_OX4, O_OX5, O_OX6, O_OX7, O_OX8, O_IN, O_INL, O_INGAIN, O_MIDIIN, O_MIDIOUT, O_KBCH, O_MIDIMAP, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_FAST, O_FLOPDIR, O_LIBDIR, O_LABDIR, O_N };
     static const unsigned BUFS[] = { 32, 64, 128, 256, 512, 1024, 2048 };
@@ -1612,6 +1615,11 @@ int main(int argc, char **argv) {
                 while (SDL_PollEvent(&ev)) {
                     NativeMenu::Cmd mc = nmenu.command(ev);
                     if (nmenu.bar_event(ev, mc) && !mc) { had_events = true; continue; }     // (Linux: the menu in the window)
+                    if (!mc && notice.event(ev)) {
+                        had_events = true;
+                        if (!notice.open) { cfg.notice_seen = APP_VERSION; cfg.save(); }
+                        continue;
+                    }
                     if (ev.type == SDL_SYSWMEVENT && !mc) continue;      // other Windows messages: not used
                     evs.push_back(ev); cmds.push_back(mc);
                 }
@@ -2478,6 +2486,7 @@ int main(int argc, char **argv) {
             ui.draw(UiText::BODY, ui.fit(UiText::BODY, mi, 640), OX + 280.0f, sy + 20.0f, LEG);
             if (!opt_msg.empty()) ui.draw(UiText::BODY, ui.fit(UiText::BODY, opt_msg, OW - 400.0f), OX + 36.0f, sy + 44.0f, 0xff8070);
             else if (!scsi_note.empty()) ui.draw(UiText::BODY, ui.fit(UiText::BODY, scsi_note, OW - 400.0f), OX + 36.0f, sy + 44.0f, 0x80e080);
+            else ui.draw(UiText::SMALL, FreeNotice::SHORT_TEXT, OX + 36.0f, sy + 45.0f, 0x9a9ca0);
             ui.draw(UiText::SMALL, "Click a field to see its choices  ·  Arrows/Tab: move between fields  ·  Enter: open/choose  ·  A: apply  ·  Esc: close",
                     OX + 36.0f, OY + OH - 22.0f, 0x7a7c80);
             // buttons with their legends above, like Load/Cmd/Edit
@@ -2621,6 +2630,7 @@ int main(int argc, char **argv) {
         if (floppy_open) {
             fpage.draw(R, ui, SDL_Rect{ 24, 16, W - 48, H_cur - 32 }, has_disk ? disk_path : std::string(), display_colour(cfg.colour).accent, mouse_x, mouse_y);
         }
+        notice.draw(R, ui, W, H_cur, display_colour(cfg.colour).accent);
         if (NativeMenu::BAR_H) {
             SDL_RenderSetLogicalSize(R, W, H_cur + NativeMenu::BAR_H);      // (the whole window again)
             nmenu.bar_draw(R, ui, W, H_cur);
