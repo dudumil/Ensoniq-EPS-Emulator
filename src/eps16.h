@@ -15,6 +15,7 @@
 //   C00000-C0FFFF  OS ROM (2 x 27256)
 //   FF8000-FFFFFF  OS RAM (top)
 #pragma once
+#include "midi_held.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -41,6 +42,10 @@ public:
     static std::vector<uint8_t> pack_state(const std::vector<uint8_t> &raw);   //  and the packing, done without the machine)
     bool load_state(const std::vector<uint8_t> &data, std::string *why = nullptr);
     Eps16();
+    ~Eps16();
+    Eps16(const Eps16 &) = delete;
+    Eps16 &operator=(const Eps16 &) = delete;
+    struct m68k_state *cpu68 = nullptr;     // this machine's 68000 (musashi/m68k.h)
     bool load_rom(const std::string &even, const std::string &odd);
     bool load_rom_dir(const std::string &dir);
     void set_wave_mb(int mb);              // sound memory: 1 = standard (256K words), 2 = 2X expander, 4 = 4X
@@ -72,7 +77,8 @@ public:
     // MIDI In. Patch Select from another Ensoniq (controller 70: 0x40 left, 0x20 right) also works the
     // Patch Select input of the panel, so that the edit pages show it (OO / *O / O* / **) as with the
     // buttons; the message still reaches the OS as MIDI
-    void midi_in(uint8_t b) { duart.rx_byte(0, b); watch_patch_select(b); }
+    void midi_in(uint8_t b) { duart.rx_byte(0, b); held.byte(b); watch_patch_select(b); }
+    MidiHeld held;                     // the notes held by MIDI In: released when a state is loaded
     uint8_t ps_status = 0, ps_ctl = 0; int ps_got = 0;
     void watch_patch_select(uint8_t b);
     std::function<void(uint8_t)> midi_out;
@@ -198,4 +204,3 @@ private:
     void io_write(uint32_t a, uint32_t v, int sz);
 };
 
-extern Eps16 *g_machine;

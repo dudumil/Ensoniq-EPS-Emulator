@@ -2,40 +2,51 @@
 #include "state_io.h"
 #include "u8file.h"
 #include "eps16.h"
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <algorithm>
+#include <mutex>
 
 #define DBG(name) ([]() { static const bool f = getenv(#name) != nullptr; return f; }())
 extern "C" {
 #include "m68k.h"
-unsigned int m68k_state_size(void);
-void m68k_state_save(void *dst);
-void m68k_state_load(const void *src);
 }
 
-Eps16 *g_machine = nullptr;
+static std::atomic<Eps16 *> dasm_machine{ nullptr };
+#define MACHINE(u) static_cast<Eps16 *>(u)
 
 extern "C" {
-unsigned int m68k_read_memory_8(unsigned int a) { return g_machine->read(a, 1); }
-unsigned int m68k_read_memory_16(unsigned int a) { return g_machine->read16(a); }
-unsigned int m68k_read_memory_32(unsigned int a) { return g_machine->read32(a); }
-void m68k_write_memory_8(unsigned int a, unsigned int v) { g_machine->write(a, v, 1); }
-void m68k_write_memory_16(unsigned int a, unsigned int v) { g_machine->write(a, v, 2); }
-void m68k_write_memory_32(unsigned int a, unsigned int v) { g_machine->write(a, v, 4); }
-unsigned int m68k_read_disassembler_8(unsigned int a) { return g_machine->read(a, 1); }
-unsigned int m68k_read_disassembler_16(unsigned int a) { return g_machine->read(a, 2); }
-unsigned int m68k_read_disassembler_32(unsigned int a) { return g_machine->read(a, 4); }
-int asr_int_ack(int level) { return g_machine->int_ack(level); }
+unsigned int m68k_read_memory_8(void *u, unsigned int a) { return MACHINE(u)->read(a, 1); }
+unsigned int m68k_read_memory_16(void *u, unsigned int a) { return MACHINE(u)->read16(a); }
+unsigned int m68k_read_memory_32(void *u, unsigned int a) { return MACHINE(u)->read32(a); }
+void m68k_write_memory_8(void *u, unsigned int a, unsigned int v) { MACHINE(u)->write(a, v, 1); }
+void m68k_write_memory_16(void *u, unsigned int a, unsigned int v) { MACHINE(u)->write(a, v, 2); }
+void m68k_write_memory_32(void *u, unsigned int a, unsigned int v) { MACHINE(u)->write(a, v, 4); }
+// (the disassembler is only used by the command-line tool, which has one machine)
+unsigned int m68k_read_disassembler_8(unsigned int a) { return dasm_machine.load()->read(a, 1); }
+unsigned int m68k_read_disassembler_16(unsigned int a) { return dasm_machine.load()->read(a, 2); }
+unsigned int m68k_read_disassembler_32(unsigned int a) { return dasm_machine.load()->read(a, 4); }
+int asr_int_ack(void *u, int level) { return MACHINE(u)->int_ack(level); }
 void asr_reset_instr(void) {}
-int asr_instr_hook_on = 0;
-void asr_instr_hook(unsigned int pc) { if (g_machine->on_instr) g_machine->on_instr(pc); }
+void asr_instr_hook(void *u, unsigned int pc) { if (MACHINE(u)->on_instr) MACHINE(u)->on_instr(pc); }
+}
+
+Eps16::~Eps16() {
+    m68k_destroy(cpu68);
+    Eps16 *me = this;
+    dasm_machine.compare_exchange_strong(me, nullptr);
 }
 
 Eps16::Eps16() {
-    g_machine = this;
+    dasm_machine = this;
+    {   // (the first 68000 builds the core's opcode table)
+        static std::mutex mx;
+        std::lock_guard<std::mutex> g(mx);
+        cpu68 = m68k_create(this);
+    }
     ram.assign(0x10000, 0);
     set_wave_mb(1);
     duart.xtal = 5000000.0;           // X1 = 10 MHz / 2 (sequencer timer: 2500 x 2 / 5 MHz = 1 ms)
@@ -165,6 +176,7 @@ bool Eps16::load_rom_dir(const std::string &dir) {
 }
 
 void Eps16::reset() {
+    held.clear();
     duart.reset();
     dmac.reset();
     fdc.reset();
@@ -177,9 +189,8 @@ void Eps16::reset() {
     op_pins = 0xff;
     boot_overlay = true;
     irq_duart = irq_dmac = irq_doc = false;
-    m68k_init();
-    m68k_set_cpu_type(M68K_CPU_TYPE_68000);
-    m68k_pulse_reset();
+    m68k_set_cpu_type(cpu68, M68K_CPU_TYPE_68000);
+    m68k_pulse_reset(cpu68);
     total_cycles = 0; disk_clock = 0;
 }
 
@@ -194,7 +205,7 @@ void Eps16::seed_pot_filter(uint16_t v) {
     const uint32_t pc = last_pc();
     if (read(pc, 2) != 0x3439 || read(pc + 2, 2) != 0x0020 || read(pc + 4, 2) != 0x0012 ||
         read(pc + 6, 2) != 0xd46a || read(pc + 8, 2) != 0x0006 || read(pc + 10, 2) != 0xe252) return;
-    const uint32_t a2 = m68k_get_reg(NULL, M68K_REG_A2), a3 = m68k_get_reg(NULL, M68K_REG_A3);
+    const uint32_t a2 = m68k_get_reg(cpu68, M68K_REG_A2), a3 = m68k_get_reg(cpu68, M68K_REG_A3);
     if (a2 >= ram.size() || read(a2, 2) || read(a2 + 6, 2) || read(a2 + 8, 2) || read(a2 + 10, 2)) return;
     const int raw = (int16_t)(uint16_t)(v << 6), w = (int16_t)read(a3 + 2, 2);
     write(a2 + 6, (uint16_t)raw, 2);
@@ -202,12 +213,12 @@ void Eps16::seed_pot_filter(uint16_t v) {
     write(a2 + 10, (uint16_t)std::max(raw - w, -0x8000), 2);
 }
 
-uint32_t Eps16::last_pc() const { return m68k_get_reg(NULL, M68K_REG_PPC); }
+uint32_t Eps16::last_pc() const { return m68k_get_reg(cpu68, M68K_REG_PPC); }
 
 // interrupt levels: DUART 3, DMAC 2 (both vectored), DOC II 1 (autovector)
 void Eps16::update_ipl() {
     int l = irq_duart ? 3 : irq_dmac ? 2 : irq_doc ? 1 : 0;
-    m68k_set_irq(l);
+    m68k_set_irq(cpu68, l);
 }
 
 int Eps16::int_ack(int level) {
@@ -254,7 +265,7 @@ void Eps16::io_write(uint32_t a, uint32_t v, int sz) {
     switch (page) {
     case 0x200000:
         if (trace_io) fprintf(stderr, "DOC W %02x = %04x pc=%06x\n", (a >> 1) & 15, v, last_pc());
-        if (DBG(EPS_DBG_VOL)) { int r = (a >> 1) & 15; fprintf(stderr, "V %.5f p%02x r%d %04x sz%d pc=%06x sr=%04x\n", total_cycles / cpu_clock, doc.read(15), r, v, sz, last_pc(), m68k_get_reg(NULL, M68K_REG_SR)); }
+        if (DBG(EPS_DBG_VOL)) { int r = (a >> 1) & 15; fprintf(stderr, "V %.5f p%02x r%d %04x sz%d pc=%06x sr=%04x\n", total_cycles / cpu_clock, doc.read(15), r, v, sz, last_pc(), m68k_get_reg(cpu68, M68K_REG_SR)); }
         if (sz == 2) doc.write((a >> 1) & 15, v);
         else if (a & 1) doc.write((a >> 1) & 15, v & 0xff, 0x00ff);
         else doc.write((a >> 1) & 15, (v & 0xff) << 8, 0xff00);
@@ -490,9 +501,9 @@ void Eps16::eject_disk() { fdc.eject(); dskchg = false; }
 
 void Eps16::run(int64_t clocks) {
     int64_t target = total_cycles + clocks;
-    asr_instr_hook_on = on_instr ? 1 : 0;
+    m68k_set_hook(cpu68, on_instr ? 1 : 0);
     while ((int64_t)total_cycles < target) {
-        int c = m68k_execute(16);
+        int c = m68k_execute(cpu68, 16);
         if (samp_req > 0) {                      // (a sampling request from SREQ: one transfer)
             samp_req--;
             dmac.set_req(0, true); c += dmac.run(64); dmac.set_req(0, false);
@@ -532,9 +543,9 @@ static uint64_t rom_id(const std::vector<uint8_t> &rom) {
 void Eps16::snap(StateIO &s) {
     s.tag("EPS ");
     std::vector<uint8_t> cpu(m68k_state_size());
-    if (s.saving) m68k_state_save(cpu.data());
+    if (s.saving) m68k_state_save(cpu68, cpu.data());
     s(cpu);
-    if (!s.saving && s.ok && cpu.size() == m68k_state_size()) m68k_state_load(cpu.data());
+    if (!s.saving && s.ok && cpu.size() == m68k_state_size()) m68k_state_load(cpu68, cpu.data());
     s.part(duart); s.part(fdc); s.part(dmac); s.part(doc); s.part(panel); s.part(scsi);
     s.tag("MEM ");
     s(ram, wave);
@@ -554,6 +565,7 @@ std::vector<uint8_t> Eps16::save_state_raw() {
     uint64_t id = rom_id(rom); s(id);
     std::string disk = fdc.has_disk() ? fdc.path : std::string(); s(disk);
     snap(s);
+    s.tag("HELD"); s.part(held);          // (after the end: older versions do not read it)
     return std::move(s.out);
 }
 std::vector<uint8_t> Eps16::pack_state(const std::vector<uint8_t> &raw) { return StateIO::pack(raw, "EPS"); }
@@ -573,6 +585,11 @@ bool Eps16::load_state(const std::vector<uint8_t> &data, std::string *why) {
     else if (disk.empty() && fdc.has_disk()) eject_disk();
     snap(s);
     if (!s.ok) { reset(); return fail("damaged save state (the machine was restarted)"); }
+    // the notes that were held when the state was made: nobody holds them any more
+    held.clear();
+    if (s.p < s.e) { s.tag("HELD"); s.part(held); if (!s.ok) held.clear(); }
+    else if (doc.voices_running()) held.assume_all();
+    for (uint8_t b : held.release()) duart.rx_byte(0, b);
     if (why) *why = missing ? "the disk " + disk + " was not found: the drive is empty" : std::string();
     return true;
 }

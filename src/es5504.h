@@ -41,6 +41,7 @@ public:
     std::function<void(bool)> irq_cb;
     bool irq_pending() const { return !(m_irqv & 0x80); }
     void dump(FILE *f) const;
+    bool voices_running() const;       // a voice plays: not stopped, its volume up
     void snap(struct StateIO &s);          // save states (state_io.h)
 
 private:
@@ -59,6 +60,9 @@ private:
         uint8_t  ca = 0;               // channel, LP3, LP4
         int32_t  o1n1 = 0, o2n1 = 0, o2n2 = 0, o3n1 = 0, o3n2 = 0, o4n1 = 0;
     } m_voice[32];
+    // a stopped voice whose filters have settled gives the same output every time: it is kept here
+    // until its registers or the sample words under it change (not in the save states)
+    struct Settled { bool on = false; int32_t s1 = 0, s2 = 0, out = 0; } m_settled[32];
 
     int m_active = 24;
     uint8_t m_irqv = 0x80;

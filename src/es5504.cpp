@@ -53,6 +53,7 @@ void ES5504::make_ladders() {
 }
 
 void ES5504::reset() {
+    for (Settled &t : m_settled) t.on = false;
     for (auto &v : m_voice) v = Voice{};
     m_active = 24; m_irqv = 0x80; m_page = 0; m_adc = 0;
 }
@@ -63,23 +64,33 @@ void ES5504::generate_voice(Voice &v, int32_t *out) {
     const uint32_t a = acc >> FRAC;
     const int32_t s1 = (int16_t)read_sample_fn(read_sample_ctx, a & 0xfffff);
     const int32_t s2 = (int16_t)read_sample_fn(read_sample_ctx, (a + 1) & 0xfffff);
-    int32_t s = s1 + (((s2 - s1) * (int32_t)(acc & ((1 << FRAC) - 1))) >> FRAC);
+    Settled &still = m_settled[&v - m_voice];
+    const bool stopped = (v.control & CR_STOPMASK) != 0;
+    if (stopped && still.on && s1 == still.s1 && s2 == still.s2) out[v.ca & 15] += still.out;
+    else {
+        const Voice before = v;
+        int32_t s = s1 + (((s2 - s1) * (int32_t)(acc & ((1 << FRAC) - 1))) >> FRAC);
 
-    // four cascaded one-pole filters: 1 and 2 low pass (K1); 3 and 4 by LP3 / LP4
-    s = lowpass(s, v.k1, v.o1n1); v.o1n1 = s;
-    s = lowpass(s, v.k1, v.o2n1); v.o2n2 = v.o2n1; v.o2n1 = s;
-    const bool lp3 = v.ca & 0x10, lp4 = v.ca & 0x20;
-    if (lp3) s = lowpass(s, v.k1, v.o3n1);
-    else if (lp4) s = lowpass(s, v.k2, v.o3n1);
-    else s = highpass(s, v.k2, v.o3n1, v.o2n2);
-    v.o3n2 = v.o3n1; v.o3n1 = s;
-    if (lp4) s = lowpass(s, v.k2, v.o4n1);
-    else s = highpass(s, v.k2, v.o4n1, v.o3n2);
-    v.o4n1 = s;
-    s = clamp16(s);
-    // the volume D/A is the reference of the waveform D/A: an analog multiplication
-    // (the waveform ladder takes the upper 13 bits of the filtered sample)
-    out[v.ca & 15] += (int32_t)lrintf(sig_lv[((s >> 3) + 4096) & 8191] * vol_lv[v.vol >> 4]);
+        // four cascaded one-pole filters: 1 and 2 low pass (K1); 3 and 4 by LP3 / LP4
+        s = lowpass(s, v.k1, v.o1n1); v.o1n1 = s;
+        s = lowpass(s, v.k1, v.o2n1); v.o2n2 = v.o2n1; v.o2n1 = s;
+        const bool lp3 = v.ca & 0x10, lp4 = v.ca & 0x20;
+        if (lp3) s = lowpass(s, v.k1, v.o3n1);
+        else if (lp4) s = lowpass(s, v.k2, v.o3n1);
+        else s = highpass(s, v.k2, v.o3n1, v.o2n2);
+        v.o3n2 = v.o3n1; v.o3n1 = s;
+        if (lp4) s = lowpass(s, v.k2, v.o4n1);
+        else s = highpass(s, v.k2, v.o4n1, v.o3n2);
+        v.o4n1 = s;
+        s = clamp16(s);
+        // the volume D/A is the reference of the waveform D/A: an analog multiplication
+        // (the waveform ladder takes the upper 13 bits of the filtered sample)
+        const int32_t y = (int32_t)lrintf(sig_lv[((s >> 3) + 4096) & 8191] * vol_lv[v.vol >> 4]);
+        out[v.ca & 15] += y;
+        still.on = stopped && v.o1n1 == before.o1n1 && v.o2n1 == before.o2n1 && v.o2n2 == before.o2n2 &&
+                   v.o3n1 == before.o3n1 && v.o3n2 == before.o3n2 && v.o4n1 == before.o4n1;
+        still.s1 = s1; still.s2 = s2; still.out = y;
+    }
 
     // address generation: add FC; past the loop end (the loop start when decrementing) the voice
     // stops, or the remainder is added to the other end of the loop (bi-directional: turns round)
@@ -137,6 +148,7 @@ void ES5504::write(int reg, uint16_t data, uint16_t mask) {
     if (reg == 12) { m_adc = merge(m_adc) & 0xfff8; return; }   // (test mode: the ladder written directly)
     if (reg == 14) return;
     Voice &v = m_voice[m_page & 0x1f];
+    m_settled[m_page & 0x1f].on = false;
     if (m_page < 0x20) {
         switch (reg) {
         case 0: v.control = (uint8_t)merge(v.control); break;
@@ -214,6 +226,14 @@ uint16_t ES5504::read(int reg) {
     return 0xffff;
 }
 
+bool ES5504::voices_running() const {
+    for (int n = 0; n <= m_active && n < 25; n++) {
+        const Voice &v = m_voice[n];
+        if (!(v.control & CR_STOPMASK) && (v.vol)) return true;
+    }
+    return false;
+}
+
 void ES5504::dump(FILE *f) const {
     fprintf(f, "DOC II active=%d page=%02x irqv=%02x\n", m_active, m_page, m_irqv);
     for (int n = 0; n <= m_active && n < 25; n++) {
@@ -228,4 +248,5 @@ void ES5504::dump(FILE *f) const {
 void ES5504::snap(StateIO &s) {
     s.tag("DOC2");
     s(m_voice, m_active, m_irqv, m_page, m_adc);
+    for (Settled &t : m_settled) t.on = false;
 }
